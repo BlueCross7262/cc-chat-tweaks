@@ -183,8 +183,6 @@ export const turnLogText = (path: string, records: readonly TurnRecord[]): strin
 
   const groups = groupsOf(records)
   const rows = groups.map((group, index) => {
-    const read = sumOrNull(group, record => record.cacheReadTokens)
-    const write = sumOrNull(group, record => record.cacheCreationTokens)
     const cost = sumOrNull(group, record => record.costUsd)
 
     return rowOf([
@@ -193,7 +191,8 @@ export const turnLogText = (path: string, records: readonly TurnRecord[]): strin
       secondsText(timeOf(group)),
       countText(sumOrNull(group, record => record.inputTokens)),
       countText(sumOrNull(group, record => record.outputTokens)),
-      read === null && write === null ? DASH : `${countText(read)}/${countText(write)}`,
+      countText(sumOrNull(group, record => record.cacheReadTokens)),
+      countText(sumOrNull(group, record => record.cacheCreationTokens)),
       cost === null ? DASH : costText(cost),
       String(group.length),
     ])
@@ -202,10 +201,11 @@ export const turnLogText = (path: string, records: readonly TurnRecord[]): strin
     secondsText(groups.reduce((sum, group) => sum + timeOf(group), 0)),
     groupedText(sumOf(records, record => record.inputTokens)),
     groupedText(sumOf(records, record => record.outputTokens)),
-    `${groupedText(sumOf(records, record => record.cacheReadTokens))}/${groupedText(sumOf(records, record => record.cacheCreationTokens))}`,
+    groupedText(sumOf(records, record => record.cacheReadTokens)),
+    groupedText(sumOf(records, record => record.cacheCreationTokens)),
     costText(sumOf(records, record => record.costUsd)),
     String(records.length),
   ].join(' | ')} |`
 
-  return [head, '', rowOf(['#', 'at', 'time', 'in', 'out', 'cache r/w', 'cost', 'runs']), '|---|---|---|---|---|---|---|---|', ...rows, total].join('\n')
+  return [head, '', rowOf(['#', 'at', 'time', 'in', 'out', 'cache r', 'cache w', 'cost', 'runs']), '|---|---|---|---|---|---|---|---|---|', ...rows, total].join('\n')
 }

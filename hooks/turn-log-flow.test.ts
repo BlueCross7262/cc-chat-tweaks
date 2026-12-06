@@ -251,9 +251,9 @@ test('/turn-log shows the log of this session as a table with a total', async ($
   const text = await commandText($)
 
   expect(text).toContain('Turn log: D:/repo/.git/cc-chat-tweaks/turns/s1.jsonl')
-  expect(text).toContain('| 1 | 09:00:00 | 1.5s | 1 | 2 | 3/4 | $1.0000 | 1 |')
-  expect(text).toContain('| 2 | 09:00:00 | 1.5s | 1 | 2 | 3/4 | $0.5000 | 1 |')
-  expect(text).toContain('| total | | 3.0s | 2 | 4 | 6/8 | $1.5000 | 2 |')
+  expect(text).toContain('| 1 | 09:00:00 | 1.5s | 1 | 2 | 3 | 4 | $1.0000 | 1 |')
+  expect(text).toContain('| 2 | 09:00:00 | 1.5s | 1 | 2 | 3 | 4 | $0.5000 | 1 |')
+  expect(text).toContain('| total | | 3.0s | 2 | 4 | 6 | 8 | $1.5000 | 2 |')
 })
 
 test('/turn-log draws the turns of one prompt as one row', async ($, on) => {
@@ -266,8 +266,8 @@ test('/turn-log draws the turns of one prompt as one row', async ($, on) => {
 
   const text = await commandText($)
 
-  expect(text).toContain('| 1 | 09:00:00 | 1.5s | 2 | 4 | 6/8 | $1.5000 | 2 |')
-  expect(text).toContain('| total | | 1.5s | 2 | 4 | 6/8 | $1.5000 | 2 |')
+  expect(text).toContain('| 1 | 09:00:00 | 1.5s | 2 | 4 | 6 | 8 | $1.5000 | 2 |')
+  expect(text).toContain('| total | | 1.5s | 2 | 4 | 6 | 8 | $1.5000 | 2 |')
 })
 
 test('/turn-log names the path and the switch when this session has no log', async ($, on) => {

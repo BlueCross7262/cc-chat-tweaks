@@ -207,7 +207,7 @@ Each finished turn adds one JSON line to a file of its session:
 - `/turn-log` shows the file of this session as a table: one row per prompt, and a total row. A row joins the lines that share a `promptTurnId`, in the order each prompt first shows. A line with no `promptTurnId` is a row of its own.
   - `at` is the time of the first line of the prompt.
   - `time` is the sum of the main-loop lines' `durationMs`. A subagent's time is inside the main turn that waits for it. A row with subagent lines only takes the sum of those lines.
-  - `in`, `out`, `cache r/w` and `cost` are the sums of the prompt's lines. `runs` is the number of its lines.
+  - `in`, `out`, `cache r`, `cache w` and `cost` are the sums of the prompt's lines. `runs` is the number of its lines.
   - A value that no line of the row has is `—` and counts as 0 in the total.
 
 ### `chat.session-rename.use`
