@@ -16,6 +16,7 @@ import {
   elapsedText,
   contextColor,
   turnCostColor,
+  turnRunningColor,
   warnColor,
   promptCountOf,
   withPromptCount,
@@ -105,6 +106,11 @@ test('the warning is amber from 20 minutes, red from 10 and none while a turn ru
   expect(warnColor(null, false)).toBeNull()
   expect(WARN_COLOR).toBe('#e2a94e')
   expect(ALERT_COLOR).toBe('#e0846b')
+})
+
+test('the turn number is yellow while a turn runs and plain when it ended', () => {
+  expect(turnRunningColor(true)).toBe('yellow')
+  expect(turnRunningColor(false)).toBeNull()
 })
 
 test('elapsed time runs from the prompt to the end of the turn as mm:ss', () => {

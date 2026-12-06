@@ -20,6 +20,7 @@ import {
   warnColor,
   contextColor,
   turnCostColor,
+  turnRunningColor,
   withPromptCount,
   type BandItem,
   type StepEvent,
@@ -305,6 +306,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const layout = layoutOf(e.props.bodyColumns)
     const warn = items.includes('cache') ? warnColor(seconds, e.props.isWorking) : null
     const contextWarn = state.context === null ? null : contextColor(state.context)
+    const turnTint = turnRunningColor(e.props.isWorking)
     const turnCostTint = turnCostColor(state.turnCost, state.total, state.prompts) ?? MONEY
     const icon = (source: string, alt: string) =>
       Svg ? <Svg source={source} alt={alt} width={layout.icon} height={layout.icon} /> : null
@@ -312,7 +314,10 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
         case 'turns':
-          return parts(<Text dimColor>Turn</Text>, <Text bold>{turns}</Text>)
+          return parts(<Text dimColor>Turn</Text>, <Text bold {...(turnTint ? { color: turnTint } : {})}>
+              {turns}
+            </Text>,
+          )
         case 'elapsed':
           return parts(
             icon(ELAPSED_ICON, 'elapsed'),
