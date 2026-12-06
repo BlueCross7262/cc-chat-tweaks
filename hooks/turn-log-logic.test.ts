@@ -157,9 +157,9 @@ test('draws one row per prompt with its runs and a total row', () => {
       '',
       '| # | at | time | in | out | cache r/w | cost | runs |',
       '|---|---|---|---|---|---|---|---|',
-      '| 1 | 12:55:21 | 3.0s | 2 | 18 | 0/69560 | $0.0139 | 1 |',
+      '| 1 | 12:55:21 | 3.0s | 2 | 18 | 0/69,560 | $0.0139 | 1 |',
       '| 2 | 12:56:00 | 1.0s | 3 | 2 | 10/0 | $0.5000 | 1 |',
-      '| total | | 4.0s | 5 | 20 | 10/69560 | $0.5139 | 2 |',
+      '| total | | 4.0s | 5 | 20 | 10/69,560 | $0.5139 | 2 |',
     ].join('\n'),
   )
 })
@@ -180,9 +180,9 @@ test('the lines of one prompt make one row in the order the prompt first shows',
   ])
 
   expect(text.split('\n').slice(4)).toEqual([
-    '| 1 | 10:00:00 | 13.0s | 1011 | 2022 | 3033/4044 | $1.1000 | 3 |',
+    '| 1 | 10:00:00 | 13.0s | 1,011 | 2,022 | 3,033/4,044 | $1.1000 | 3 |',
     '| 2 | 10:01:00 | 2.0s | 100 | 200 | 300/400 | $0.4000 | 1 |',
-    '| total | | 15.0s | 1111 | 2222 | 3333/4444 | $1.5000 | 4 |',
+    '| total | | 15.0s | 1,111 | 2,222 | 3,333/4,444 | $1.5000 | 4 |',
   ])
 })
 
@@ -192,9 +192,9 @@ test('a line with no prompt key is a row of its own', () => {
   const records = recordsOf(`${JSON.stringify(old)}\n${JSON.stringify(old)}\n`)
 
   expect(turnLogText('p', records).split('\n').slice(4)).toEqual([
-    '| 1 | 12:55:21 | 3.0s | 2 | 18 | 0/69560 | $0.0139 | 1 |',
-    '| 2 | 12:55:21 | 3.0s | 2 | 18 | 0/69560 | $0.0139 | 1 |',
-    '| total | | 6.1s | 4 | 36 | 0/139120 | $0.0278 | 2 |',
+    '| 1 | 12:55:21 | 3.0s | 2 | 18 | 0/69,560 | $0.0139 | 1 |',
+    '| 2 | 12:55:21 | 3.0s | 2 | 18 | 0/69,560 | $0.0139 | 1 |',
+    '| total | | 6.1s | 4 | 36 | 0/139,120 | $0.0278 | 2 |',
   ])
 })
 
@@ -204,13 +204,13 @@ test('a prompt with subagent lines only takes the time of all its lines', () => 
     row({ promptTurnId: 'p', agentId: 'a2', durationMs: 2000 }),
   ])
 
-  expect(text).toContain('| 1 | 12:55:21 | 3.0s | 4 | 36 | 0/139120 | $0.0278 | 2 |')
+  expect(text).toContain('| 1 | 12:55:21 | 3.0s | 4 | 36 | 0/139,120 | $0.0278 | 2 |')
 })
 
 test('a prompt whose lines have no cost shows a dash for its cost', () => {
   const text = turnLogText('p', [row({ promptTurnId: 'p', costUsd: null }), row({ promptTurnId: 'p', costUsd: null })])
 
-  expect(text).toContain('| 1 | 12:55:21 | 6.1s | 4 | 36 | 0/139120 | — | 2 |')
+  expect(text).toContain('| 1 | 12:55:21 | 6.1s | 4 | 36 | 0/139,120 | — | 2 |')
 })
 
 test('a log without turns says so', () => {

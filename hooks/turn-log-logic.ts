@@ -132,7 +132,9 @@ export const recordsOf = (text: string): TurnRecord[] =>
 
 const DASH = '—'
 
-const countText = (value: number | null): string => (value === null ? DASH : String(value))
+const groupedText = (value: number): string => value.toLocaleString('en-US')
+
+const countText = (value: number | null): string => (value === null ? DASH : groupedText(value))
 
 const secondsText = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
@@ -198,9 +200,9 @@ export const turnLogText = (path: string, records: readonly TurnRecord[]): strin
   })
   const total = `| total | | ${[
     secondsText(groups.reduce((sum, group) => sum + timeOf(group), 0)),
-    String(sumOf(records, record => record.inputTokens)),
-    String(sumOf(records, record => record.outputTokens)),
-    `${sumOf(records, record => record.cacheReadTokens)}/${sumOf(records, record => record.cacheCreationTokens)}`,
+    groupedText(sumOf(records, record => record.inputTokens)),
+    groupedText(sumOf(records, record => record.outputTokens)),
+    `${groupedText(sumOf(records, record => record.cacheReadTokens))}/${groupedText(sumOf(records, record => record.cacheCreationTokens))}`,
     costText(sumOf(records, record => record.costUsd)),
     String(records.length),
   ].join(' | ')} |`
