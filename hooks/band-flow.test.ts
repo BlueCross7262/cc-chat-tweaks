@@ -235,6 +235,15 @@ test('the turn number is followed by the session turn count with no space around
   expect((await draw($)).line).toContain('Turn 1/5')
 })
 
+test('the Turn label and number are yellow only while a turn runs', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  const turnColors = (drawn: Drawn) => drawn.colored.filter(item => item.text === 'Turn' || item.text === '1/3').map(item => item.color)
+
+  expect(turnColors(await draw($, { isWorking: true }))).toEqual(['yellow', 'yellow'])
+  expect(turnColors(await draw($))).toEqual([undefined, undefined])
+})
+
 test('the session turn count is left out when use-turns-total is off', async ($, on) => {
   const w = world($, on, { band: { 'use-turns-total': false } })
   await firstTurn($, w)

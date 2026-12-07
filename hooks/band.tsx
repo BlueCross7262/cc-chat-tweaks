@@ -314,7 +314,9 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
         case 'turns':
-          return parts(<Text dimColor>Turn</Text>, <Text bold {...(turnTint ? { color: turnTint } : {})}>
+          return parts(
+            <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>Turn</Text>,
+            <Text bold {...(turnTint ? { color: turnTint } : {})}>
               {turns}
             </Text>,
           )
