@@ -244,6 +244,20 @@ test('the Turn label and number are yellow only while a turn runs', async ($, on
   expect(turnColors(await draw($))).toEqual([undefined, undefined])
 })
 
+test('the Turn label and number stay yellow while a background agent runs after the main turn', async ($, on) => {
+  const w = world($, on)
+  let status = 'running'
+  on('agent.list', () => ({ value: [{ id: 'a1', description: 'd', type: 't', status }] }) as never)
+  await firstTurn($, w)
+  const turnColors = (drawn: Drawn) => drawn.colored.filter(item => item.text === 'Turn' || item.text === '1/3').map(item => item.color)
+
+  expect(turnColors(await draw($))).toEqual(['yellow', 'yellow'])
+
+  status = 'completed'
+
+  expect(turnColors(await draw($))).toEqual([undefined, undefined])
+})
+
 test('the session turn count is left out when use-turns-total is off', async ($, on) => {
   const w = world($, on, { band: { 'use-turns-total': false } })
   await firstTurn($, w)

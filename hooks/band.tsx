@@ -21,6 +21,7 @@ import {
   contextColor,
   turnCostColor,
   turnRunningColor,
+  isTurnOpen,
   withPromptCount,
   type BandItem,
   type StepEvent,
@@ -306,7 +307,8 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const layout = layoutOf(e.props.bodyColumns)
     const warn = items.includes('cache') ? warnColor(seconds, e.props.isWorking) : null
     const contextWarn = state.context === null ? null : contextColor(state.context)
-    const turnTint = turnRunningColor(e.props.isWorking)
+    const agents = items.includes('turns') ? await $.agent.list().catch(() => []) : []
+    const turnTint = turnRunningColor(isTurnOpen(e.props.isWorking, agents.map(agent => agent.status)))
     const turnCostTint = turnCostColor(state.turnCost, state.total, state.prompts) ?? MONEY
     const icon = (source: string, alt: string) =>
       Svg ? <Svg source={source} alt={alt} width={layout.icon} height={layout.icon} /> : null

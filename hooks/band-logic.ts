@@ -96,6 +96,11 @@ export const TURN_RUNNING_COLOR = 'yellow'
 
 export const turnRunningColor = (isWorking: boolean): string | null => (isWorking ? TURN_RUNNING_COLOR : null)
 
+const OPEN_AGENT_STATUSES: readonly string[] = ['pending', 'running', 'waiting']
+
+export const isTurnOpen = (isWorking: boolean, agentStatuses: readonly string[]): boolean =>
+  isWorking || agentStatuses.some(status => OPEN_AGENT_STATUSES.includes(status))
+
 export const WARN_COLOR = '#e2a94e'
 export const ALERT_COLOR = '#e0846b'
 

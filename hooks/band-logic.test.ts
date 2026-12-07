@@ -17,6 +17,7 @@ import {
   contextColor,
   turnCostColor,
   turnRunningColor,
+  isTurnOpen,
   warnColor,
   promptCountOf,
   withPromptCount,
@@ -111,6 +112,15 @@ test('the warning is amber from 20 minutes, red from 10 and none while a turn ru
 test('the turn number is yellow while a turn runs and plain when it ended', () => {
   expect(turnRunningColor(true)).toBe('yellow')
   expect(turnRunningColor(false)).toBeNull()
+})
+
+test('a turn stays open while the main turn works or an agent is not done', () => {
+  expect(isTurnOpen(true, [])).toBe(true)
+  expect(isTurnOpen(false, ['completed', 'running'])).toBe(true)
+  expect(isTurnOpen(false, ['pending'])).toBe(true)
+  expect(isTurnOpen(false, ['waiting'])).toBe(true)
+  expect(isTurnOpen(false, ['idle', 'completed', 'failed', 'killed'])).toBe(false)
+  expect(isTurnOpen(false, [])).toBe(false)
 })
 
 test('elapsed time runs from the prompt to the end of the turn as mm:ss', () => {
