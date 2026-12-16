@@ -154,6 +154,9 @@ const META_FULL = [
   '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
   '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 새로 쓴다.',
   '- 요청, 배경, 분석, 목표와 이유, 작업 순서, 제약, 출력 형식, 완료 기준 순서로 쓰고 <source> 에서 끌어낼 수 없는 항목은 쓰지 않는다.',
+  '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 풀려는 문제를 내 말로 다시 쓴다.',
+  '  <source> 에 없는 내용은 「추정:」 을 붙여 구분한다.',
+  '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
   '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
   '- 코드나 파일을 바꾸는 작업이면 완료 기준 뒤에 독립 도구로 증명하는 방법을 쓴다.',
   '쓴 프롬프트를 채팅에 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
@@ -170,6 +173,9 @@ const META_SHORT = [
   '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
   '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 새로 쓴다.',
   '- 요청, 배경, 분석, 목표와 이유, 작업 순서, 제약, 출력 형식, 완료 기준 순서로 쓰고 <source> 에서 끌어낼 수 없는 항목은 쓰지 않는다.',
+  '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 풀려는 문제를 내 말로 다시 쓴다.',
+  '  <source> 에 없는 내용은 「추정:」 을 붙여 구분한다.',
+  '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
   '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
   '- 코드나 파일을 바꾸는 작업이면 완료 기준 뒤에 독립 도구로 증명하는 방법을 쓴다.',
   '쓴 프롬프트를 채팅에 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
@@ -217,29 +223,31 @@ test('sourceOf returns null for text that is not an intact wrapper', () => {
   expect(sourceOf(`앞 문장.\n${whole}`)).toBeNull()
 })
 
-test('the instruction is the thirteen lines of the full form, with or without a type', () => {
+test('the instruction is the sixteen lines of the full form, with or without a type', () => {
   const full = withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research']).split('\n')
-  expect(full.slice(0, 13)).toEqual(META_FULL.split('\n'))
-  expect(full[13]).toBe('')
-  expect(full[14]).toBe('<hard rule>')
+  expect(full.slice(0, 16)).toEqual(META_FULL.split('\n'))
+  expect(full[16]).toBe('')
+  expect(full[17]).toBe('<hard rule>')
   expect(full.at(-4)).toBe('')
   expect(full.at(-3)).toBe('<source>')
   expect(full.at(-2)).toBe('원인을 찾는다.')
   expect(full.at(-1)).toBe('</source>')
   const bare = withMeta('원인을 찾는다.', '원인을 찾아 줘', []).split('\n')
-  expect(bare.slice(0, 13)).toEqual(META_FULL.split('\n'))
-  expect(bare[14]).toBe('<hard rule>')
+  expect(bare.slice(0, 16)).toEqual(META_FULL.split('\n'))
+  expect(bare[17]).toBe('<hard rule>')
 })
 
 const PROOF_LINE = '- 코드나 파일을 바꾸는 작업이면 완료 기준 뒤에 독립 도구로 증명하는 방법을 쓴다.'
 
-test('the sixth instruction line asks for a proof step in both forms', () => {
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research']).split('\n')[5]).toBe(PROOF_LINE)
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', [], false, false).split('\n')[5]).toBe(PROOF_LINE)
+const RESTATE_LINES: readonly string[] = META_FULL.split('\n').slice(4, 7)
+
+test('the ninth instruction line asks for a proof step in both forms', () => {
+  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research']).split('\n')[8]).toBe(PROOF_LINE)
+  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', [], false, false).split('\n')[8]).toBe(PROOF_LINE)
 })
 
 test('a full wrapper of the earlier twelve-line instruction sent again gets one fresh wrapper', () => {
-  const oldHead = META_FULL.split('\n').filter(line => line !== PROOF_LINE).join('\n')
+  const oldHead = META_FULL.split('\n').filter(line => line !== PROOF_LINE && !RESTATE_LINES.includes(line)).join('\n')
   const old = `${oldHead}\n\n<hard rule>\n${RESEARCH_RULES}\n</hard rule>\n\n<source>\n원인을 찾는다.\n</source>`
   expect(oldHead.split('\n')).toHaveLength(12)
   expect(withMeta(old, old, ['research'])).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))

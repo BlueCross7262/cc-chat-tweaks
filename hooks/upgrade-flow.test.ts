@@ -78,6 +78,9 @@ const FLOW_META_FULL = [
   '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
   '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 새로 쓴다.',
   '- 요청, 배경, 분석, 목표와 이유, 작업 순서, 제약, 출력 형식, 완료 기준 순서로 쓰고 <source> 에서 끌어낼 수 없는 항목은 쓰지 않는다.',
+  '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 풀려는 문제를 내 말로 다시 쓴다.',
+  '  <source> 에 없는 내용은 「추정:」 을 붙여 구분한다.',
+  '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
   '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
   '- 코드나 파일을 바꾸는 작업이면 완료 기준 뒤에 독립 도구로 증명하는 방법을 쓴다.',
   '쓴 프롬프트를 채팅에 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
@@ -114,7 +117,7 @@ const FLOW_RESEARCH_RULES = [
 const fullWrapped = (rules: string, body: string): string =>
   `${FLOW_META_FULL}\n\n<hard rule>\n${rules}\n</hard rule>\n\n<source>\n${body}\n</source>`
 const commonWrapped = (body: string): string => fullWrapped(FLOW_COMMON_RULES, body)
-const FLOW_META_SHORT = [...FLOW_META_FULL.split('\n').slice(0, 9), '쓴 프롬프트에는 <source> 태그를 포함하지 않는다.'].join('\n')
+const FLOW_META_SHORT = [...FLOW_META_FULL.split('\n').slice(0, 12), '쓴 프롬프트에는 <source> 태그를 포함하지 않는다.'].join('\n')
 const shortWrapped = (body: string): string => `${FLOW_META_SHORT}\n\n<source>\n${body}\n</source>`
 
 test('skip-hard-rule sends the short head and the source and makes no prompt type call, for a long, a short and a triggered prompt', async ($, on) => {
