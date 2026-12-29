@@ -52,11 +52,7 @@ export const speedOf = (sum: SpeedSum, previous: number | null): number | null =
 export const addToAverage = (sum: SpeedSum, step: SpeedSum): SpeedSum =>
   step.tokens / (step.ms / 1000) > MAX_SPEED ? sum : addStep(sum, step)
 
-export const speedText = (speed: number | null, average: number | null): string => {
-  if (speed === null) return '—'
-
-  return average === null ? `${speed} t/s` : `${speed}/${average} t/s`
-}
+export const speedText = (speed: number | null): string => (speed === null ? '—' : `${speed} t/s`)
 
 export const CACHE_TTL_MS = 60 * 60 * 1000
 export const CACHE_SHOW_S = 10 * 60

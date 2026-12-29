@@ -361,8 +361,16 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
           return parts(
             icon(SPEED_ICON, 'speed'),
             <Text bold wrap="truncate-end">
-              {speedText(state.speed, averageSpeed)}
+              {speedText(state.speed)}
             </Text>,
+            ...(state.speed === null || averageSpeed === null
+              ? []
+              : [
+                  <Text dimColor>|</Text>,
+                  <Text bold wrap="truncate-end">
+                    {speedText(averageSpeed)}
+                  </Text>,
+                ]),
           )
         case 'turn-cost':
           return parts(

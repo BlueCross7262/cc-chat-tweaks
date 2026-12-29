@@ -228,7 +228,7 @@ test('after one turn the band shows turns, speed, turn cost, session cost, conte
 
   const drawn = await draw($)
 
-  expect(inOrder(drawn.line, ['Turn 1', '125/125 t/s', '$0.25', '$1.25', '42%', '09:00'])).toBe(true)
+  expect(inOrder(drawn.line, ['Turn 1', '125 t/s | 125 t/s', '$0.25', '$1.25', '42%', '09:00'])).toBe(true)
   expect(drawn.texts).toContain('BASE')
 })
 
@@ -341,7 +341,7 @@ test('the speed of a new turn starts over instead of mixing with the last turn',
   w.tokens = 100
   await step($, w, { turnId: 't2', wait: 1000, content: 2000 })
 
-  expect((await draw($)).line).toContain('50/83 t/s')
+  expect((await draw($)).line).toContain('50 t/s | 83 t/s')
 })
 
 test('a subagent step changes neither the speed nor the costs', async ($, on) => {
@@ -352,7 +352,7 @@ test('a subagent step changes neither the speed nor the costs', async ($, on) =>
 
   const drawn = await draw($)
 
-  expect(drawn.line).toContain('125/125 t/s')
+  expect(drawn.line).toContain('125 t/s | 125 t/s')
   expect(drawn.line).toContain('$0.25')
   expect(drawn.line).toContain('$1.25')
 })
@@ -419,7 +419,7 @@ test('the order setting puts its items first and the rest after them in the defa
   await firstTurn($, w)
   await w.clock.advance(51 * MIN)
 
-  expect(inOrder((await draw($)).line, ['09:00', 'Turn 1', '125/125 t/s', '$0.25', '$1.25', '42%'])).toBe(true)
+  expect(inOrder((await draw($)).line, ['09:00', 'Turn 1', '125 t/s | 125 t/s', '$0.25', '$1.25', '42%'])).toBe(true)
 })
 
 test('the cache shows only in the last 10 minutes, and its frame is red with the icon and the text in that color', async ($, on) => {
@@ -484,7 +484,7 @@ test('a narrow band keeps the long turn and speed text', async ($, on) => {
   const narrow = await draw($, { bodyColumns: 40 })
 
   expect(narrow.line).toContain('Turn 1')
-  expect(narrow.line).toContain('125/125 t/s')
+  expect(narrow.line).toContain('125 t/s | 125 t/s')
   expect(narrow.texts).not.toContain('#1')
 })
 
@@ -536,7 +536,7 @@ test('steps of the same turn add up even when a turn start of another turn comes
   w.tokens = 100
   await step($, w, { turnId: 't1', wait: 1000, content: 1000 })
 
-  expect((await draw($)).line).toContain('100/100 t/s')
+  expect((await draw($)).line).toContain('100 t/s | 100 t/s')
 })
 
 test('a prompt sent before any cost is known counts the turn cost from zero', async ($, on) => {
@@ -643,7 +643,7 @@ test('steps of one turn with different speeds each count once in the average', a
   w.tokens = 100
   await step($, w, { turnId: 't1', wait: 1000, content: 2000 })
 
-  expect((await draw($)).texts).toContain('100/100 t/s')
+  expect((await draw($)).line).toContain('100 t/s | 100 t/s')
 })
 
 test('the average goes on from the sum stored for the session and leaves the other sessions alone', async ($, on) => {
@@ -651,7 +651,7 @@ test('the average goes on from the sum stored for the session and leaves the oth
   const w = world($, on, { store: { bandSpeeds: { s0: other, s1: { tokens: 100, ms: 2000 } } } })
   await firstTurn($, w)
 
-  expect((await draw($)).texts).toContain('125/83 t/s')
+  expect((await draw($)).line).toContain('125 t/s | 83 t/s')
   expect(w.stored.bandSpeeds).toEqual({ s0: other, s1: { tokens: 300, ms: 3600 } })
 })
 
@@ -662,7 +662,7 @@ test('a switch to another session goes on from the sum of that session', async (
   w.tokens = 100
   await step($, w, { turnId: 't2', wait: 1000, content: 1000 })
 
-  expect((await draw($)).texts).toContain('100/50 t/s')
+  expect((await draw($)).line).toContain('100 t/s | 50 t/s')
   expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 }, s2: { tokens: 200, ms: 4000 } })
 })
 
@@ -670,7 +670,7 @@ test('the average is left out when use-speed-average is off and still adds up', 
   const w = world($, on, { band: { 'use-speed-average': false } })
   await firstTurn($, w)
 
-  expect((await draw($)).texts).toContain('125 t/s')
+  expect((await draw($)).texts.filter(text => text.endsWith('t/s'))).toEqual(['125 t/s'])
   expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 } })
 })
 
@@ -680,7 +680,7 @@ test('a step faster than 1000 t/s does not change the average', async ($, on) =>
   w.tokens = 5000
   await step($, w, { turnId: 't2', wait: 1000, content: 1000 })
 
-  expect((await draw($)).texts).toContain('125/125 t/s')
+  expect((await draw($)).line).toContain('125 t/s | 125 t/s')
   expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 } })
 })
 
@@ -690,6 +690,6 @@ test('a store that cannot be read leaves the stored sum alone and the turn speed
   w.storeFails = true
   await firstTurn($, w)
 
-  expect((await draw($)).texts).toContain('125 t/s')
+  expect((await draw($)).texts.filter(text => text.endsWith('t/s'))).toEqual(['125 t/s'])
   expect(w.stored.bandSpeeds).toEqual(stored)
 })

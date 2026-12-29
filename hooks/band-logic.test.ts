@@ -204,11 +204,9 @@ test('the average takes a step up to 1000 t/s and leaves out a faster or a very 
   expect(addToAverage(sum, { tokens: 10, ms: -5 })).toEqual(sum)
 })
 
-test('the speed text joins the turn and the average with a slash and drops what is missing', () => {
-  expect(speedText(125, 98)).toBe('125/98 t/s')
-  expect(speedText(125, null)).toBe('125 t/s')
-  expect(speedText(null, 98)).toBe('—')
-  expect(speedText(null, null)).toBe('—')
+test('the speed text is a dash without a speed', () => {
+  expect(speedText(125)).toBe('125 t/s')
+  expect(speedText(null)).toBe('—')
 })
 
 test('the stored speed sum of a session is read only when both numbers are usable', () => {
