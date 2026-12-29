@@ -21,6 +21,7 @@ export type BandState = {
   context: number | null
   sum: { tokens: number; ms: number }
   speed: number | null
+  average: { sessionId: string | null; tokens: number; ms: number }
   expiresAt: number | null
 }
 

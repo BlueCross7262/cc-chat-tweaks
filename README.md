@@ -25,6 +25,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
 | `chat.band` | `use-turns-total` | `true` | Option of `use-turns`. Show the turn count of the session after the number of prompts, as `12/34`. |
 | `chat.band` | `use-elapsed` | `true` | Option of `use`. Show the time since your last prompt, as `mm:ss`. |
 | `chat.band` | `use-speed` | `true` | Option of `use`. Show the output speed of the current or last turn. |
+| `chat.band` | `use-speed-average` | `true` | Option of `use-speed`. Show the average speed of the session after the speed of the turn, as `125/98 t/s`. |
 | `chat.band` | `use-turn-cost` | `true` | Option of `use`. Show the cost since your last prompt. |
 | `chat.band` | `use-session-cost` | `true` | Option of `use`. Show the cost of the session. |
 | `chat.band` | `use-context` | `true` | Option of `use`. Show how full the context window is. |
@@ -60,6 +61,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
         "use-turns-total": true,
         "use-elapsed": true,
         "use-speed": true,
+        "use-speed-average": true,
         "use-turn-cost": true,
         "use-session-cost": true,
         "use-context": true,
@@ -172,13 +174,14 @@ The row the engine draws after you answer an `AskUserQuestion` dialog is drawn a
 One band above the prompt shows the session at a glance:
 
 ```
- Turn 12/34 | 02:05 | 84 t/s | $0.31 | $4.20 | 42% | 37:12
+ Turn 12/34 | 02:05 | 84/79 t/s | $0.31 | $4.20 | 42% | 37:12
 ```
 
 - `Turn 12` is the number of prompts you sent at the input or through Remote Control in this session. Notifications, scheduled prompts and prompts of other sessions or plugins do not count. The count is kept in the plugin store under the session id, so after `/reload-plugins` or a resume of the same session your next prompt goes on from the last number. It shows `—` until that prompt. The store keeps the counts of the newest 200 sessions. A session that gets a new id starts at 1. `Turn` and the number are yellow while a turn runs or a subagent of the session is not done, and go back to their usual look after that.
 - `/34` is the turn count of the session as Claude Code gives it through `$.session.turns()`. It is read each time the band is drawn and is not stored. It is not shown while the number of prompts shows `—`, or when `use-turns-total` or `use-turns` is off.
 - The time after the turn number runs from your last prompt, as `mm:ss`. It counts each second while a turn works and stops at the end of the last turn that followed the prompt, notifications included. It shows `--:--` until your first prompt after the plugin loaded.
-- The speed is output tokens per second over the current turn. Each model request is timed from its first text, thinking or tool chunk to its end, less the time of tools the API ran itself (the advisor is one). The requests of a turn are added up. Subagent requests are left out. The value of the last turn stays until the new turn has at least 20 tokens over half a second.
+- The first speed is output tokens per second over the current turn. Each model request is timed from its first text, thinking or tool chunk to its end, less the time of tools the API ran itself (the advisor is one). The requests of a turn are added up. Subagent requests are left out. The value of the last turn stays until the new turn has at least 20 tokens over half a second.
+- `/79` is the average speed of the session: the output tokens of all its main turns divided by their output time, so a long turn weighs more than a short one. A request faster than 1000 t/s is left out. The sums are kept in the plugin store under the session id, so the average goes on after `/reload-plugins` or a resume of the same session. The store keeps the sums of the newest 200 sessions, and a session that gets a new id starts over. A turn that ran while the band was off, or before this version, is not in it. It is not shown while the speed shows `—`, or when `use-speed-average` or `use-speed` is off.
 - The first cost is what the session spent since your last prompt, the second the session. It takes in every turn, subagent and notification that followed that prompt, and the prompt upgrade of that prompt. A prompt whose start cost could not be read shows `—`. The first cost is green, turns yellow at 50% of the session cost, orange at 100% and red at 200%.
 - The percentage is the context window fill. It turns orange at 50% and red at 80%.
 - The countdown is the time left on the 1-hour prompt cache since the last answer. The band gets an amber frame 20 minutes before it expires and a red one at 10, and the hourglass and the time take that colour. It shows `…` while a turn runs, `expired` at zero and `--:--` before the first answer.

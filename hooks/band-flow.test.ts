@@ -16,6 +16,8 @@ type World = {
   tokens: number
   server: Server[]
   stored: Record<string, unknown>
+  sessionId: string
+  storeFails: boolean
 }
 
 type Options = { band?: Record<string, unknown> | null; withUsage?: boolean; store?: Record<string, unknown> }
@@ -31,12 +33,18 @@ const world = ($: Engine, on: On, options: Options = {}): World => {
     tokens: 200,
     server: [],
     stored: {},
+    sessionId: 's1',
+    storeFails: false,
   }
   const band = options.band === undefined ? {} : options.band
   const chat = band === null ? {} : { band: { use: true, ...band } }
 
   Object.assign(w.stored, options.store ?? {})
-  on('store.get', (_$, e) => ({ value: w.stored[(e as { key: string }).key] }) as never)
+  on('store.get', (_$, e) => {
+    if (w.storeFails) throw new Error('store is down')
+
+    return { value: w.stored[(e as { key: string }).key] } as never
+  })
   on('store.set', (_$, e) => {
     const { key, value } = e as { key: string; value: unknown }
 
@@ -50,7 +58,7 @@ const world = ($: Engine, on: On, options: Options = {}): World => {
     return { value: undefined } as never
   })
   on('store.keys', () => ({ value: Object.keys(w.stored) }) as never)
-  on('session.id', () => ({ value: 's1' }) as never)
+  on('session.id', () => ({ value: w.sessionId }) as never)
   on('settings.read', (_$, e) =>
     ({
       value: (e as { source?: string }).source === 'user' ? { ccChatTweaks: { chat, prompt: { 'prompt-upgrade': { use: false } } } } : {},
@@ -220,7 +228,7 @@ test('after one turn the band shows turns, speed, turn cost, session cost, conte
 
   const drawn = await draw($)
 
-  expect(inOrder(drawn.line, ['Turn 1', '125 t/s', '$0.25', '$1.25', '42%', '09:00'])).toBe(true)
+  expect(inOrder(drawn.line, ['Turn 1', '125/125 t/s', '$0.25', '$1.25', '42%', '09:00'])).toBe(true)
   expect(drawn.texts).toContain('BASE')
 })
 
@@ -333,7 +341,7 @@ test('the speed of a new turn starts over instead of mixing with the last turn',
   w.tokens = 100
   await step($, w, { turnId: 't2', wait: 1000, content: 2000 })
 
-  expect((await draw($)).line).toContain('50 t/s')
+  expect((await draw($)).line).toContain('50/83 t/s')
 })
 
 test('a subagent step changes neither the speed nor the costs', async ($, on) => {
@@ -344,7 +352,7 @@ test('a subagent step changes neither the speed nor the costs', async ($, on) =>
 
   const drawn = await draw($)
 
-  expect(drawn.line).toContain('125 t/s')
+  expect(drawn.line).toContain('125/125 t/s')
   expect(drawn.line).toContain('$0.25')
   expect(drawn.line).toContain('$1.25')
 })
@@ -411,7 +419,7 @@ test('the order setting puts its items first and the rest after them in the defa
   await firstTurn($, w)
   await w.clock.advance(51 * MIN)
 
-  expect(inOrder((await draw($)).line, ['09:00', 'Turn 1', '125 t/s', '$0.25', '$1.25', '42%'])).toBe(true)
+  expect(inOrder((await draw($)).line, ['09:00', 'Turn 1', '125/125 t/s', '$0.25', '$1.25', '42%'])).toBe(true)
 })
 
 test('the cache shows only in the last 10 minutes, and its frame is red with the icon and the text in that color', async ($, on) => {
@@ -476,7 +484,7 @@ test('a narrow band keeps the long turn and speed text', async ($, on) => {
   const narrow = await draw($, { bodyColumns: 40 })
 
   expect(narrow.line).toContain('Turn 1')
-  expect(narrow.line).toContain('125 t/s')
+  expect(narrow.line).toContain('125/125 t/s')
   expect(narrow.texts).not.toContain('#1')
 })
 
@@ -528,7 +536,7 @@ test('steps of the same turn add up even when a turn start of another turn comes
   w.tokens = 100
   await step($, w, { turnId: 't1', wait: 1000, content: 1000 })
 
-  expect((await draw($)).line).toContain('100 t/s')
+  expect((await draw($)).line).toContain('100/100 t/s')
 })
 
 test('a prompt sent before any cost is known counts the turn cost from zero', async ($, on) => {
@@ -627,4 +635,61 @@ test('with the band off a prompt reads no usage', async ($, on) => {
   await prompt($)
 
   expect(w.usageCalls).toBe(0)
+})
+
+test('steps of one turn with different speeds each count once in the average', async ($, on) => {
+  const w = world($, on)
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000 })
+  w.tokens = 100
+  await step($, w, { turnId: 't1', wait: 1000, content: 2000 })
+
+  expect((await draw($)).texts).toContain('100/100 t/s')
+})
+
+test('the average goes on from the sum stored for the session and leaves the other sessions alone', async ($, on) => {
+  const other = { tokens: 9, ms: 900 }
+  const w = world($, on, { store: { bandSpeeds: { s0: other, s1: { tokens: 100, ms: 2000 } } } })
+  await firstTurn($, w)
+
+  expect((await draw($)).texts).toContain('125/83 t/s')
+  expect(w.stored.bandSpeeds).toEqual({ s0: other, s1: { tokens: 300, ms: 3600 } })
+})
+
+test('a switch to another session goes on from the sum of that session', async ($, on) => {
+  const w = world($, on, { store: { bandSpeeds: { s2: { tokens: 100, ms: 3000 } } } })
+  await firstTurn($, w)
+  w.sessionId = 's2'
+  w.tokens = 100
+  await step($, w, { turnId: 't2', wait: 1000, content: 1000 })
+
+  expect((await draw($)).texts).toContain('100/50 t/s')
+  expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 }, s2: { tokens: 200, ms: 4000 } })
+})
+
+test('the average is left out when use-speed-average is off and still adds up', async ($, on) => {
+  const w = world($, on, { band: { 'use-speed-average': false } })
+  await firstTurn($, w)
+
+  expect((await draw($)).texts).toContain('125 t/s')
+  expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 } })
+})
+
+test('a step faster than 1000 t/s does not change the average', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  w.tokens = 5000
+  await step($, w, { turnId: 't2', wait: 1000, content: 1000 })
+
+  expect((await draw($)).texts).toContain('125/125 t/s')
+  expect(w.stored.bandSpeeds).toEqual({ s1: { tokens: 200, ms: 1600 } })
+})
+
+test('a store that cannot be read leaves the stored sum alone and the turn speed without an average', async ($, on) => {
+  const stored = { s1: { tokens: 100, ms: 2000 } }
+  const w = world($, on, { store: { bandSpeeds: stored } })
+  w.storeFails = true
+  await firstTurn($, w)
+
+  expect((await draw($)).texts).toContain('125 t/s')
+  expect(w.stored.bandSpeeds).toEqual(stored)
 })

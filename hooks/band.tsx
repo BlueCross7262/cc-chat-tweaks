@@ -4,6 +4,7 @@ import type { EngineInterface, PromptOrigin, Register, RenderElement } from 'cla
 import type { BandState } from '../types'
 import {
   addStep,
+  addToAverage,
   CACHE_TTL_MS,
   cacheText,
   cacheVisible,
@@ -16,6 +17,8 @@ import {
   promptCountOf,
   secondsLeft,
   speedOf,
+  speedSumOf,
+  speedText,
   usd,
   warnColor,
   contextColor,
@@ -23,7 +26,9 @@ import {
   turnRunningColor,
   isTurnOpen,
   withPromptCount,
+  withSpeedSum,
   type BandItem,
+  type SpeedSum,
   type StepEvent,
 } from './band-logic'
 import { bandOrderOf, flagsOf, SETTINGS_SOURCES, type FlagKey } from './settings'
@@ -39,6 +44,7 @@ const BAND_INITIAL: BandState = {
   context: null,
   sum: { tokens: 0, ms: 0 },
   speed: null,
+  average: { sessionId: null, tokens: 0, ms: 0 },
   expiresAt: null,
 }
 
@@ -155,6 +161,22 @@ async function storePrompts($: EngineInterface, count: number): Promise<void> {
   }
 }
 
+const KEY_SPEEDS = 'bandSpeeds'
+
+async function recordSpeed($: EngineInterface, step: SpeedSum): Promise<void> {
+  try {
+    const sessionId = await $.session.id()
+    const held = (await read($, bandAtom)).average
+    const base = held.sessionId === sessionId ? held : speedSumOf(await $.store.get(KEY_SPEEDS), sessionId)
+    const { tokens, ms } = addToAverage(base, step)
+
+    await update($, bandAtom, state => ({ ...state, average: { sessionId, tokens, ms } }))
+    await $.store.set(KEY_SPEEDS, withSpeedSum(await $.store.get(KEY_SPEEDS), sessionId, { tokens, ms }))
+  } catch {
+    return
+  }
+}
+
 export async function startPrompt($: EngineInterface, origin: PromptOrigin | undefined): Promise<void> {
   try {
     if (!isUserOrigin(origin?.kind) || !(await isBandOn($))) return
@@ -183,7 +205,7 @@ export async function startPrompt($: EngineInterface, origin: PromptOrigin | und
 
 const parts = (...nodes: (RenderElement | null)[]): RenderElement[] => nodes.filter((node): node is RenderElement => node !== null)
 
-type BandView = { items: BandItem[]; state: BandState; seconds: number | null; now: number; sessionTurns: number | null }
+type BandView = { items: BandItem[]; state: BandState; seconds: number | null; now: number; sessionTurns: number | null; averageSpeed: number | null }
 
 async function viewOf($: EngineInterface, hasSurvey: boolean, isWorking: boolean): Promise<BandView | null> {
   if (hasSurvey) return null
@@ -210,7 +232,14 @@ async function viewOf($: EngineInterface, hasSurvey: boolean, isWorking: boolean
 
   if (items.length === 0) return null
 
-  return { items, state, seconds, now, sessionTurns: flags['use-band-turns-total'] ? sessionTurns : null }
+  return {
+    items,
+    state,
+    seconds,
+    now,
+    sessionTurns: flags['use-band-turns-total'] ? sessionTurns : null,
+    averageSpeed: flags['use-band-speed-average'] ? speedOf(state.average, null) : null,
+  }
 }
 
 export function startBandTick($: EngineInterface): void {
@@ -284,6 +313,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
 
           return { ...state, sum, speed: speedOf(sum, state.speed) }
         })
+        await recordSpeed($, measured)
       }
 
       await refresh($)
@@ -302,7 +332,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const ui = $.ui.resolve(e)
     const { Box, Text } = ui
     const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : null
-    const { items, state, seconds, now, sessionTurns } = view
+    const { items, state, seconds, now, sessionTurns, averageSpeed } = view
     const turns = state.prompts === 0 ? '—' : sessionTurns === null ? String(state.prompts) : `${state.prompts}/${sessionTurns}`
     const layout = layoutOf(e.props.bodyColumns)
     const warn = items.includes('cache') ? warnColor(seconds, e.props.isWorking) : null
@@ -331,7 +361,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
           return parts(
             icon(SPEED_ICON, 'speed'),
             <Text bold wrap="truncate-end">
-              {state.speed === null ? '—' : `${state.speed} t/s`}
+              {speedText(state.speed, averageSpeed)}
             </Text>,
           )
         case 'turn-cost':
