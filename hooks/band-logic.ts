@@ -49,6 +49,15 @@ export const speedOf = (sum: SpeedSum, previous: number | null): number | null =
   return speed <= MAX_SPEED ? speed : previous
 }
 
+export const addToAverage = (sum: SpeedSum, step: SpeedSum): SpeedSum =>
+  step.tokens / (step.ms / 1000) > MAX_SPEED ? sum : addStep(sum, step)
+
+export const speedText = (speed: number | null, average: number | null): string => {
+  if (speed === null) return '—'
+
+  return average === null ? `${speed} t/s` : `${speed}/${average} t/s`
+}
+
 export const CACHE_TTL_MS = 60 * 60 * 1000
 export const CACHE_SHOW_S = 10 * 60
 
@@ -127,16 +136,30 @@ export const PROMPT_SESSIONS_LIMIT = 200
 
 const isPositiveWhole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0
 
-const countsIn = (value: unknown): [string, number][] =>
+const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+const isSpeedSum = (value: unknown): value is SpeedSum =>
+  typeof value === 'object' && value !== null && 'tokens' in value && 'ms' in value && isSize(value.tokens) && isSize(value.ms)
+
+const sessionsIn = <T>(value: unknown, isItem: (item: unknown) => item is T): [string, T][] =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? Object.entries(value).filter((entry): entry is [string, number] => isPositiveWhole(entry[1]))
+    ? Object.entries(value).filter((entry): entry is [string, T] => isItem(entry[1]))
     : []
 
+const withSession = <T>(sessions: [string, T][], sessionId: string, item: T, limit: number): Record<string, T> =>
+  Object.fromEntries([...sessions.filter(([key]) => key !== sessionId), [sessionId, item] as [string, T]].slice(-limit))
+
 export const promptCountOf = (value: unknown, sessionId: string): number =>
-  countsIn(value).find(([key]) => key === sessionId)?.[1] ?? 0
+  sessionsIn(value, isPositiveWhole).find(([key]) => key === sessionId)?.[1] ?? 0
 
 export const withPromptCount = (value: unknown, sessionId: string, count: number, limit = PROMPT_SESSIONS_LIMIT): Record<string, number> =>
-  Object.fromEntries([...countsIn(value).filter(([key]) => key !== sessionId), [sessionId, count] as [string, number]].slice(-limit))
+  withSession(sessionsIn(value, isPositiveWhole), sessionId, count, limit)
+
+export const speedSumOf = (value: unknown, sessionId: string): SpeedSum =>
+  sessionsIn(value, isSpeedSum).find(([key]) => key === sessionId)?.[1] ?? { tokens: 0, ms: 0 }
+
+export const withSpeedSum = (value: unknown, sessionId: string, sum: SpeedSum, limit = PROMPT_SESSIONS_LIMIT): Record<string, SpeedSum> =>
+  withSession(sessionsIn(value, isSpeedSum), sessionId, sum, limit)
 
 export const isUserOrigin = (kind: string | undefined): boolean => USER_ORIGINS.some(origin => origin === kind)
 

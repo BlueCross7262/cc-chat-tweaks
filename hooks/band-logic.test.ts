@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   addStep,
+  addToAverage,
   ALERT_COLOR,
   BAND_ITEMS,
   cacheText,
@@ -11,6 +12,8 @@ import {
   orderOf,
   secondsLeft,
   speedOf,
+  speedSumOf,
+  speedText,
   usd,
   WARN_COLOR,
   elapsedText,
@@ -21,6 +24,7 @@ import {
   warnColor,
   promptCountOf,
   withPromptCount,
+  withSpeedSum,
   type BandItem,
   type SpeedSum,
 } from './band-logic'
@@ -187,4 +191,42 @@ test('storing a count moves the session to the end and keeps only the newest ses
   expect(withPromptCount(undefined, 's1', 1)).toEqual({ s1: 1 })
   expect(Object.keys(withPromptCount({ s1: 1, s2: 2 }, 's1', 3))).toEqual(['s2', 's1'])
   expect(withPromptCount({ s1: 1, s2: 2, bad: 'x' }, 's3', 1, 2)).toEqual({ s2: 2, s3: 1 })
+})
+
+test('the average takes a step up to 1000 t/s and leaves out a faster or a very short one', () => {
+  const sum: SpeedSum = { tokens: 200, ms: 1600 }
+
+  expect(addToAverage(sum, { tokens: 100, ms: 2000 })).toEqual({ tokens: 300, ms: 3600 })
+  expect(addToAverage(sum, { tokens: 1000, ms: 1000 })).toEqual({ tokens: 1200, ms: 2600 })
+  expect(addToAverage(sum, { tokens: 1001, ms: 1000 })).toEqual(sum)
+  expect(addToAverage(sum, { tokens: 5, ms: 99 })).toEqual(sum)
+  expect(addToAverage(sum, { tokens: 0, ms: 0 })).toEqual(sum)
+  expect(addToAverage(sum, { tokens: 10, ms: -5 })).toEqual(sum)
+})
+
+test('the speed text joins the turn and the average with a slash and drops what is missing', () => {
+  expect(speedText(125, 98)).toBe('125/98 t/s')
+  expect(speedText(125, null)).toBe('125 t/s')
+  expect(speedText(null, 98)).toBe('—')
+  expect(speedText(null, null)).toBe('—')
+})
+
+test('the stored speed sum of a session is read only when both numbers are usable', () => {
+  const none: SpeedSum = { tokens: 0, ms: 0 }
+
+  expect(speedSumOf({ s1: { tokens: 300, ms: 3600 } }, 's1')).toEqual({ tokens: 300, ms: 3600 })
+  expect(speedSumOf({ s1: { tokens: 300, ms: 3600 } }, 's2')).toEqual(none)
+  expect(speedSumOf({ s1: { tokens: '300', ms: 3600 } }, 's1')).toEqual(none)
+  expect(speedSumOf({ s1: { tokens: 300 } }, 's1')).toEqual(none)
+  expect(speedSumOf({ s1: { tokens: 300, ms: -1 } }, 's1')).toEqual(none)
+  expect(speedSumOf({ s1: null }, 's1')).toEqual(none)
+  expect(speedSumOf(undefined, 's1')).toEqual(none)
+})
+
+test('storing a speed sum moves the session to the end and keeps only the newest sessions', () => {
+  const sum = (tokens: number): SpeedSum => ({ tokens, ms: 1000 })
+
+  expect(withSpeedSum(undefined, 's1', sum(1))).toEqual({ s1: sum(1) })
+  expect(Object.keys(withSpeedSum({ s1: sum(1), s2: sum(2) }, 's1', sum(3)))).toEqual(['s2', 's1'])
+  expect(withSpeedSum({ s1: sum(1), s2: sum(2), bad: 5 }, 's3', sum(3), 2)).toEqual({ s2: sum(2), s3: sum(3) })
 })
