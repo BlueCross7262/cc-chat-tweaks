@@ -715,6 +715,13 @@ test('the model and effort of the request stand first in the band from the momen
   await s.next()
 })
 
+test('the model and effort are cyan', async ($, on) => {
+  const w = world($, on)
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+
+  expect((await draw($)).colored.find(item => item.text === 'Opus 5.6 (high)')?.color).toBe('cyan')
+})
+
 test('a later request of the same turn replaces the model and leaves no effort behind', async ($, on) => {
   const w = world($, on)
   await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })

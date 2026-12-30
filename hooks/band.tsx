@@ -65,6 +65,7 @@ const ITEM_FLAGS: Record<BandItem, FlagKey> = {
   cache: 'use-band-cache',
 }
 
+const MODEL = 'cyan'
 const SPEED = '#8b8cf8'
 const MONEY = '#4caf6e'
 const MUTED = '#8a8f8c'
@@ -350,7 +351,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
         case 'model':
-          return parts(<Text bold>{state.model === null ? '—' : modelText(state.model.id, state.model.effort)}</Text>)
+          return parts(<Text color={MODEL}>{state.model === null ? '—' : modelText(state.model.id, state.model.effort)}</Text>)
         case 'turns':
           return parts(
             <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>Turn</Text>,
