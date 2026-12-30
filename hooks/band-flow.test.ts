@@ -115,9 +115,9 @@ const prompt = ($: Engine, kind: 'composer' | 'bridge' | 'task-notification' = '
 
 type StepCall = { turnId: string; index: number; model: string; messageCount: number; agentId?: string; effort?: string }
 
-type Request = { model?: string; effort?: string }
+type StepRequest = Partial<Pick<StepCall, 'model' | 'effort'>>
 
-const stream = ($: Engine, turnId: string, agentId?: string, request: Request = {}) =>
+const stream = ($: Engine, turnId: string, agentId?: string, request: StepRequest = {}) =>
   ($.turn.step as unknown as (e: StepCall) => AsyncGenerator<{ kind: string }, unknown>)({
     turnId,
     index: 0,
@@ -127,7 +127,7 @@ const stream = ($: Engine, turnId: string, agentId?: string, request: Request = 
     ...(agentId === undefined ? {} : { agentId }),
   })
 
-type StepPlan = { turnId: string; agentId?: string; wait: number; content: number; costAfter?: number | undefined; request?: Request }
+type StepPlan = { turnId: string; agentId?: string; wait: number; content: number; costAfter?: number | undefined; request?: StepRequest }
 
 const step = async ($: Engine, w: World, plan: StepPlan): Promise<string[]> => {
   const kinds: string[] = []
@@ -177,6 +177,8 @@ const draw = async ($: Engine, props: Record<string, unknown> = {}): Promise<Dra
     colored: texts.map(item => ({ text: item.text, color: item.props.color })),
   }
 }
+
+const bandTexts = async ($: Engine) => (await draw($)).texts.filter(text => text !== 'BASE')
 
 const inOrder = (line: string, parts: readonly string[]): boolean => {
   let at = -1
@@ -495,8 +497,7 @@ test('a dim | with one space on each side sits between items and not at either e
   const w = world($, on)
   await firstTurn($, w)
 
-  const drawn = await draw($)
-  const items = drawn.texts.filter(text => text !== 'BASE')
+  const items = await bandTexts($)
 
   expect(items.filter(text => text === ' | ').length).toBe(6)
   expect(items[0]).not.toBe(' | ')
@@ -697,9 +698,7 @@ test('a store that cannot be read leaves the stored sum alone and the turn speed
   expect(w.stored.bandSpeeds).toEqual(stored)
 })
 
-const OPUS: Request = { model: 'claude-opus-5-6', effort: 'high' }
-
-const bandTexts = async ($: Engine) => (await draw($)).texts.filter(text => text !== 'BASE')
+const OPUS: StepRequest = { model: 'claude-opus-5-6', effort: 'high' }
 
 test('the model and effort of the request stand first in the band from the moment it is sent', async ($, on) => {
   const w = world($, on)

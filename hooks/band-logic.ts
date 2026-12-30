@@ -6,9 +6,9 @@ export const isBandItem = (value: string): value is BandItem => (BAND_ITEMS as r
 
 export const orderOf = (listed: readonly BandItem[] | undefined): BandItem[] => {
   const list = listed ?? []
-  const missing = BAND_ITEMS.filter(item => !list.includes(item))
+  const head: readonly BandItem[] = list.includes('model') ? list : ['model', ...list]
 
-  return [...missing.filter(item => item === 'model'), ...list, ...missing.filter(item => item !== 'model')]
+  return [...head, ...BAND_ITEMS.filter(item => !head.includes(item))]
 }
 
 const MODEL_ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/

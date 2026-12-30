@@ -284,7 +284,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
 
     try {
       if ((await read($, bandAtom)).turnId !== e.turnId) await startTurn($, e.turnId)
-      await update($, bandAtom, state => ({ ...state, model: modelText(e.model, e.effort) }))
+      await update($, bandAtom, state => ({ ...state, model: { id: e.model, effort: e.effort } }))
     } catch {}
 
     const events: StepEvent[] = []
@@ -350,7 +350,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
         case 'model':
-          return parts(<Text bold>{state.model ?? '—'}</Text>)
+          return parts(<Text bold>{state.model === null ? '—' : modelText(state.model.id, state.model.effort)}</Text>)
         case 'turns':
           return parts(
             <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>Turn</Text>,
