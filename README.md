@@ -21,6 +21,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
 | `chat` | `use-edit-summary` | `false` | Draw `Edit` and `Write` calls as one summary line. |
 | `chat.answer-colors` | `use` | `false` | Draw the row that holds your answers to Claude's questions in three colours: title, question and answer. |
 | `chat.band` | `use` | `false` | Draw one band above the prompt with the session at a glance. |
+| `chat.band` | `use-model` | `true` | Option of `use`. Show the model and effort of the last request, as `Opus 5.6 (high)`. |
 | `chat.band` | `use-turns` | `true` | Option of `use`. Show the number of prompts you sent at the input or through Remote Control. |
 | `chat.band` | `use-turns-total` | `true` | Option of `use-turns`. Show the turn count of the session after the number of prompts, as `12/34`. |
 | `chat.band` | `use-elapsed` | `true` | Option of `use`. Show the time since your last prompt, as `mm:ss`. |
@@ -30,7 +31,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
 | `chat.band` | `use-session-cost` | `true` | Option of `use`. Show the cost of the session. |
 | `chat.band` | `use-context` | `true` | Option of `use`. Show how full the context window is. |
 | `chat.band` | `use-cache` | `true` | Option of `use`. Show the time left on the prompt cache. |
-| `chat.band` | `order` | `["turns", "elapsed", "speed", "turn-cost", "session-cost", "context", "cache"]` | Option of `use`. The order of the items. An item that is not in the array goes to the end, in the default order. Unknown names and repeats are left out. |
+| `chat.band` | `order` | `["model", "turns", "elapsed", "speed", "turn-cost", "session-cost", "context", "cache"]` | Option of `use`. The order of the items. An item that is not in the array goes to the end, in the default order, except `model`, which goes to the front. Unknown names and repeats are left out. |
 | `chat.turn-log` | `use` | `false` | Write one JSON line per finished turn with its tokens, cost, time and prompt key. `/turn-log` sums the lines per prompt. |
 | `chat.session-rename` | `use` | `false` | Run `/rename` when a main turn ends. |
 | `chat.session-rename` | `use-haiku-generated-name` | `false` | Option of `use`. Pass a name that a Haiku call makes from the turn, instead of letting `/rename` make one. |
@@ -57,6 +58,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
       },
       "band": {
         "use": true,
+        "use-model": true,
         "use-turns": true,
         "use-turns-total": true,
         "use-elapsed": true,
@@ -66,7 +68,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
         "use-session-cost": true,
         "use-context": true,
         "use-cache": true,
-        "order": ["turns", "elapsed", "speed", "turn-cost", "session-cost", "context", "cache"]
+        "order": ["model", "turns", "elapsed", "speed", "turn-cost", "session-cost", "context", "cache"]
       },
       "turn-log": {
         "use": true
@@ -174,9 +176,10 @@ The row the engine draws after you answer an `AskUserQuestion` dialog is drawn a
 One band above the prompt shows the session at a glance:
 
 ```
- Turn 12/34 | 02:05 | 84 t/s | 79 t/s | $0.31 | $4.20 | 42% | 37:12
+ Opus 5.6 (high) | Turn 12/34 | 02:05 | 84 t/s | 79 t/s | $0.31 | $4.20 | 42% | 37:12
 ```
 
+- `Opus 5.6 (high)` is the model and effort of the last request of the main conversation. Subagent requests are left out. A change of model or effort shows from the next request on. A model without effort has no brackets, and a model id the plugin does not know is shown as it is. It shows `—` until the first request after the plugin loaded, so also right after `/reload-plugins` or a resume.
 - `Turn 12` is the number of prompts you sent at the input or through Remote Control in this session. Notifications, scheduled prompts and prompts of other sessions or plugins do not count. The count is kept in the plugin store under the session id, so after `/reload-plugins` or a resume of the same session your next prompt goes on from the last number. It shows `—` until that prompt. The store keeps the counts of the newest 200 sessions. A session that gets a new id starts at 1. `Turn` and the number are yellow while a turn runs or a subagent of the session is not done, and go back to their usual look after that.
 - `/34` is the turn count of the session as Claude Code gives it through `$.session.turns()`. It is read each time the band is drawn and is not stored. It is not shown while the number of prompts shows `—`, or when `use-turns-total` or `use-turns` is off.
 - The time after the turn number runs from your last prompt, as `mm:ss`. It counts each second while a turn works and stops at the end of the last turn that followed the prompt, notifications included. It shows `--:--` until your first prompt after the plugin loaded.
@@ -286,7 +289,7 @@ The sources are TypeScript loaded as is, with no build step.
 | `hooks/char-count.tsx` | The character count hooks and `recount`, which the prompt upgrade calls after it fills the box and after a prompt is sent. |
 | `hooks/answer-colors.tsx` | `drawAnswer` and `drawDeclined`, which draw the answer row and the declined row in their colours. `register.tsx` calls them from its `ToolResult` and `ToolUse` hooks. |
 | `hooks/band.tsx` | The session band: its `turn.step` and `AbovePrompt` hooks, `startBandTick`, `completeBand`, and `startPrompt`, which the `prompt.submit` hook in `hooks/upgrade.tsx` calls first. |
-| `hooks/band-logic.ts` | Pure band logic: item order, step timing and speed, cache countdown text and warning colour, layout by width. |
+| `hooks/band-logic.ts` | Pure band logic: item order, model name, step timing and speed, cache countdown text and warning colour, layout by width. |
 | `hooks/turn-log.tsx` | The turn log: `logTurn`, which the `turn.complete` hook in `hooks/register.tsx` calls, finds the log folder and adds the line with the prompt key that the hook read before its first wait. `noteUserTurn`, which the `turn.start` hook calls, keeps that key. `turnLogReport` answers `/turn-log`. |
 | `hooks/session-rename.ts` | The session rename: `renameSession`, which the `turn.complete` hook in `hooks/register.tsx` calls, queues `/rename`. `noteTurnStart` keeps the last main prompt for the summary. |
 | `hooks/turn-log-logic.ts` | Pure turn log logic: `.git` file and `commondir` reading, the file path, Korea time, the cost since the last line, the record, the `/turn-log` table with one row per prompt. |

@@ -9,6 +9,7 @@ import {
   cacheVisible,
   layoutOf,
   measureStep,
+  modelText,
   orderOf,
   secondsLeft,
   speedOf,
@@ -29,19 +30,38 @@ import {
   type SpeedSum,
 } from './band-logic'
 
-const DEFAULT: BandItem[] = ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache']
+const DEFAULT: BandItem[] = ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache']
 
-test('the default order is turns, elapsed, speed, turn cost, session cost, context, cache', () => {
+test('the default order is model, turns, elapsed, speed, turn cost, session cost, context, cache', () => {
   expect([...BAND_ITEMS]).toEqual(DEFAULT)
 })
 
-test('orderOf puts the listed items first and every missing item after them in the default order', () => {
+test('orderOf puts the listed items first and every missing item after them in the default order, but a missing model at the front', () => {
   expect(orderOf(undefined)).toEqual(DEFAULT)
   expect(orderOf([])).toEqual(DEFAULT)
-  expect(orderOf(['cache', 'turns'])).toEqual(['cache', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context'])
-  expect(orderOf(['speed'])).toEqual(['speed', 'turns', 'elapsed', 'turn-cost', 'session-cost', 'context', 'cache'])
-  expect(orderOf(['speed', 'turns'])).toEqual(['speed', 'turns', 'elapsed', 'turn-cost', 'session-cost', 'context', 'cache'])
-  expect(orderOf(['context'])).toEqual(['context', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'cache'])
+  expect(orderOf(['cache', 'turns'])).toEqual(['model', 'cache', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context'])
+  expect(orderOf(['speed'])).toEqual(['model', 'speed', 'turns', 'elapsed', 'turn-cost', 'session-cost', 'context', 'cache'])
+  expect(orderOf(['speed', 'turns'])).toEqual(['model', 'speed', 'turns', 'elapsed', 'turn-cost', 'session-cost', 'context', 'cache'])
+  expect(orderOf(['context'])).toEqual(['model', 'context', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'cache'])
+})
+
+test('orderOf keeps a listed model where the list puts it', () => {
+  expect(orderOf(['turns', 'model'])).toEqual(['turns', 'model', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'])
+})
+
+test('modelText turns a model id into its name and puts the effort in brackets', () => {
+  expect(modelText('claude-opus-5-6', 'high')).toBe('Opus 5.6 (high)')
+  expect(modelText('claude-opus-5', 'max')).toBe('Opus 5 (max)')
+  expect(modelText('claude-opus-5-6', 32)).toBe('Opus 5.6 (32)')
+  expect(modelText('claude-opus-5-6[1m]', 'low')).toBe('Opus 5.6 (low)')
+  expect(modelText('claude-haiku-4-5-20251001', undefined)).toBe('Haiku 4.5')
+  expect(modelText('claude-sonnet-4-20250514', undefined)).toBe('Sonnet 4')
+})
+
+test('modelText leaves an id it does not know as it is', () => {
+  expect(modelText('my-gateway/model-x', 'high')).toBe('my-gateway/model-x (high)')
+  expect(modelText('claude-3-5-sonnet-20241022', undefined)).toBe('claude-3-5-sonnet-20241022')
+  expect(modelText('us.anthropic.claude-opus-5-6', undefined)).toBe('us.anthropic.claude-opus-5-6')
 })
 
 test('measureStep times a step from its first content chunk to its stop, less the server tool time', () => {

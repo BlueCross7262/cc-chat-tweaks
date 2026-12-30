@@ -1,4 +1,4 @@
-export const BAND_ITEMS = ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] as const
+export const BAND_ITEMS = ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] as const
 
 export type BandItem = (typeof BAND_ITEMS)[number]
 
@@ -6,8 +6,19 @@ export const isBandItem = (value: string): value is BandItem => (BAND_ITEMS as r
 
 export const orderOf = (listed: readonly BandItem[] | undefined): BandItem[] => {
   const list = listed ?? []
+  const missing = BAND_ITEMS.filter(item => !list.includes(item))
 
-  return [...list, ...BAND_ITEMS.filter(item => !list.includes(item))]
+  return [...missing.filter(item => item === 'model'), ...list, ...missing.filter(item => item !== 'model')]
+}
+
+const MODEL_ID = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/
+
+export const modelText = (model: string, effort: string | number | undefined): string => {
+  const [, family, major, minor] = MODEL_ID.exec(model) ?? []
+  const name =
+    family === undefined ? model : `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? '' : `.${minor}`}`
+
+  return effort === undefined ? name : `${name} (${effort})`
 }
 
 export const CONTENT_KINDS: readonly string[] = ['text', 'thinking', 'tool', 'input']

@@ -11,6 +11,7 @@ export type RunState = { runs: Run[]; failed: string[]; done: string[]; changes:
 export type Wrap = { types: string[]; todo: boolean; rules?: boolean }
 
 export type BandState = {
+  model: string | null
   turnId: string | null
   prompts: number
   promptAt: number | null

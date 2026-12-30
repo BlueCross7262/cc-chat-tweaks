@@ -13,6 +13,7 @@ import {
   isUserOrigin,
   layoutOf,
   measureStep,
+  modelText,
   orderOf,
   promptCountOf,
   secondsLeft,
@@ -34,6 +35,7 @@ import {
 import { bandOrderOf, flagsOf, SETTINGS_SOURCES, type FlagKey } from './settings'
 
 const BAND_INITIAL: BandState = {
+  model: null,
   turnId: null,
   prompts: 0,
   promptAt: null,
@@ -53,6 +55,7 @@ const bandAtom = atom({ plugin: 'cc-chat-tweaks', key: 'band' } as const, BAND_I
 const bandNowAtom = atom({ plugin: 'cc-chat-tweaks', key: 'bandNow' } as const, 0)
 
 const ITEM_FLAGS: Record<BandItem, FlagKey> = {
+  model: 'use-band-model',
   turns: 'use-band-turns',
   elapsed: 'use-band-elapsed',
   speed: 'use-band-speed',
@@ -281,6 +284,7 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
 
     try {
       if ((await read($, bandAtom)).turnId !== e.turnId) await startTurn($, e.turnId)
+      await update($, bandAtom, state => ({ ...state, model: modelText(e.model, e.effort) }))
     } catch {}
 
     const events: StepEvent[] = []
@@ -345,6 +349,8 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
 
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
+        case 'model':
+          return parts(<Text bold>{state.model ?? '—'}</Text>)
         case 'turns':
           return parts(
             <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>Turn</Text>,

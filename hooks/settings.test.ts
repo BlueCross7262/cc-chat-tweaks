@@ -321,6 +321,7 @@ test('reads every flag at once', () => {
     'use-char-count': false,
     'use-answer-colors': false,
     'use-band': false,
+    'use-band-model': true,
     'use-band-turns': true,
     'use-band-turns-total': true,
     'use-band-elapsed': true,
@@ -362,6 +363,7 @@ test('adds only the missing switches with their default and keeps everything els
     'use-char-count',
     'use-answer-colors',
     'use-band',
+    'use-band-model',
     'use-band-turns',
     'use-band-turns-total',
     'use-band-elapsed',
@@ -389,7 +391,7 @@ test('adds only the missing switches with their default and keeps everything els
         'tool-fold': { use: true, 'unfolded-tools': ['AskUserQuestion', 'Skill', 'Agent'] },
         'use-edit-summary': false,
         'answer-colors': { use: false },
-        band: { use: false, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] },
+        band: { use: false, 'use-model': true, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] },
         'turn-log': { use: false },
         'session-rename': { use: false, 'use-haiku-generated-name': false },
       },
@@ -414,15 +416,15 @@ test('adds only the missing switches with their default and keeps everything els
 })
 
 test('builds the whole section for an empty or malformed file', () => {
-  expect(withMissingDefaults({}).added).toHaveLength(27)
-  expect(withMissingDefaults(null).added).toHaveLength(27)
+  expect(withMissingDefaults({}).added).toHaveLength(28)
+  expect(withMissingDefaults(null).added).toHaveLength(28)
   expect(withMissingDefaults({ ccChatTweaks: 'x' }).settings).toEqual({
     ccChatTweaks: {
       chat: {
         'tool-fold': { use: false, 'unfolded-tools': ['AskUserQuestion', 'Skill', 'Agent'] },
         'use-edit-summary': false,
         'answer-colors': { use: false },
-        band: { use: false, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] },
+        band: { use: false, 'use-model': true, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] },
         'turn-log': { use: false },
         'session-rename': { use: false, 'use-haiku-generated-name': false },
       },
@@ -513,7 +515,7 @@ test('describes every extra key with its value and the source it came from', () 
     { key: 'models.classify.model', value: 'sonnet', from: 'user' },
     { key: 'models.classify.effort', value: 'high', from: 'local' },
     { key: 'unfolded-tools', value: ['AskUserQuestion', 'Skill', 'Agent'], from: 'default' },
-    { key: 'order', value: ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'], from: 'default' },
+    { key: 'order', value: ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'], from: 'default' },
   ])
   expect(describeExtras([['user', {}]])).toEqual([
     { key: 'min-length', value: 10, from: 'default' },
@@ -522,7 +524,7 @@ test('describes every extra key with its value and the source it came from', () 
     { key: 'models.classify.model', value: 'haiku', from: 'default' },
     { key: 'models.classify.effort', value: 'low', from: 'default' },
     { key: 'unfolded-tools', value: ['AskUserQuestion', 'Skill', 'Agent'], from: 'default' },
-    { key: 'order', value: ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'], from: 'default' },
+    { key: 'order', value: ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'], from: 'default' },
   ])
   expect(describeExtras([['user', chat({ 'unfolded-tools': [] })]]).find(row => row.key === 'unfolded-tools')).toEqual({ key: 'unfolded-tools', value: [], from: 'user' })
 })
@@ -556,7 +558,7 @@ test('the default unfolded list written to a file is a copy', () => {
 test('reports nothing to add when every switch is present', () => {
   const full = {
     ccChatTweaks: {
-      chat: { 'tool-fold': { use: true, 'unfolded-tools': ['Bash'] }, 'use-edit-summary': false, 'answer-colors': { use: true }, band: { use: false, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] }, 'turn-log': { use: false }, 'session-rename': { use: true, 'use-haiku-generated-name': false } },
+      chat: { 'tool-fold': { use: true, 'unfolded-tools': ['Bash'] }, 'use-edit-summary': false, 'answer-colors': { use: true }, band: { use: false, 'use-model': true, 'use-turns': true, 'use-turns-total': true, 'use-elapsed': true, 'use-speed': true, 'use-speed-average': true, 'use-turn-cost': true, 'use-session-cost': true, 'use-context': true, 'use-cache': true, order: ['model', 'turns', 'elapsed', 'speed', 'turn-cost', 'session-cost', 'context', 'cache'] }, 'turn-log': { use: false }, 'session-rename': { use: true, 'use-haiku-generated-name': false } },
       prompt: {
         'prompt-upgrade': {
           use: false,
@@ -589,7 +591,7 @@ test('session rename is switched by ccChatTweaks.chat.session-rename.use, its Ha
   expect(isFlagOn([{ ccChatTweaks: { chat: { 'session-rename': { use: true, 'use-haiku-generated-name': true } } } }], 'use-session-rename-haiku-generated-name')).toBe(true)
 })
 
-const bandKeys: FlagKey[] = ['use-band-turns', 'use-band-turns-total', 'use-band-elapsed', 'use-band-speed', 'use-band-speed-average', 'use-band-turn-cost', 'use-band-session-cost', 'use-band-context', 'use-band-cache']
+const bandKeys: FlagKey[] = ['use-band-model', 'use-band-turns', 'use-band-turns-total', 'use-band-elapsed', 'use-band-speed', 'use-band-speed-average', 'use-band-turn-cost', 'use-band-session-cost', 'use-band-context', 'use-band-cache']
 
 test('the turn log is switched by ccChatTweaks.chat.turn-log.use and is off by default', () => {
   expect(FLAG_PATHS['use-turn-log']).toEqual(['chat', 'turn-log'])
@@ -602,6 +604,7 @@ test('the band is switched by ccChatTweaks.chat.band.use and each item by its ow
   expect(BAND_PATH).toEqual(['chat', 'band'])
   expect(FLAG_PATHS['use-band']).toEqual(['chat', 'band'])
   expect(labelOf('use-band')).toBe('chat.band.use')
+  expect(labelOf('use-band-model')).toBe('chat.band.use-model')
   expect(labelOf('use-band-turns')).toBe('chat.band.use-turns')
   expect(labelOf('use-band-turns-total')).toBe('chat.band.use-turns-total')
   expect(labelOf('use-band-elapsed')).toBe('chat.band.use-elapsed')

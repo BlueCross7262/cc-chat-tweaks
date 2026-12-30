@@ -113,22 +113,25 @@ const world = ($: Engine, on: On, options: Options = {}): World => {
 const prompt = ($: Engine, kind: 'composer' | 'bridge' | 'task-notification' = 'composer') =>
   $.prompt.submit({ text: 'x', wait: false, origin: { kind } as never })
 
-type StepCall = { turnId: string; index: number; model: string; messageCount: number; agentId?: string }
+type StepCall = { turnId: string; index: number; model: string; messageCount: number; agentId?: string; effort?: string }
 
-const stream = ($: Engine, turnId: string, agentId?: string) =>
+type Request = { model?: string; effort?: string }
+
+const stream = ($: Engine, turnId: string, agentId?: string, request: Request = {}) =>
   ($.turn.step as unknown as (e: StepCall) => AsyncGenerator<{ kind: string }, unknown>)({
     turnId,
     index: 0,
     model: 'm',
     messageCount: 1,
+    ...request,
     ...(agentId === undefined ? {} : { agentId }),
   })
 
-type StepPlan = { turnId: string; agentId?: string; wait: number; content: number; costAfter?: number | undefined }
+type StepPlan = { turnId: string; agentId?: string; wait: number; content: number; costAfter?: number | undefined; request?: Request }
 
 const step = async ($: Engine, w: World, plan: StepPlan): Promise<string[]> => {
   const kinds: string[] = []
-  const s = stream($, plan.turnId, plan.agentId)
+  const s = stream($, plan.turnId, plan.agentId, plan.request)
 
   await w.clock.advance(plan.wait)
   const first = await s.next()
@@ -372,7 +375,7 @@ test('a subagent turn end keeps the cache countdown and adds its cost to the tur
 })
 
 test('the band hides when every item is off', async ($, on) => {
-  const off = { 'use-turns': false, 'use-elapsed': false, 'use-speed': false, 'use-turn-cost': false, 'use-session-cost': false, 'use-context': false, 'use-cache': false }
+  const off = { 'use-model': false, 'use-turns': false, 'use-elapsed': false, 'use-speed': false, 'use-turn-cost': false, 'use-session-cost': false, 'use-context': false, 'use-cache': false }
   const w = world($, on, { band: off })
   await firstTurn($, w)
 
@@ -474,7 +477,7 @@ test('the cache is left out before the first turn ends and while more than 10 mi
   const w = world($, on)
   await firstTurn($, w)
 
-  expect((await draw($)).texts.filter(text => text === ' | ')).toHaveLength(5)
+  expect((await draw($)).texts.filter(text => text === ' | ')).toHaveLength(6)
 })
 
 test('a narrow band keeps the long turn and speed text', async ($, on) => {
@@ -493,9 +496,9 @@ test('a dim | with one space on each side sits between items and not at either e
   await firstTurn($, w)
 
   const drawn = await draw($)
-  const items = drawn.texts.slice(1)
+  const items = drawn.texts.filter(text => text !== 'BASE')
 
-  expect(items.filter(text => text === ' | ').length).toBe(5)
+  expect(items.filter(text => text === ' | ').length).toBe(6)
   expect(items[0]).not.toBe(' | ')
   expect(items.at(-1)).not.toBe(' | ')
 })
@@ -692,4 +695,66 @@ test('a store that cannot be read leaves the stored sum alone and the turn speed
 
   expect((await draw($)).texts.filter(text => text.endsWith('t/s'))).toEqual(['125 t/s'])
   expect(w.stored.bandSpeeds).toEqual(stored)
+})
+
+const OPUS: Request = { model: 'claude-opus-5-6', effort: 'high' }
+
+const bandTexts = async ($: Engine) => (await draw($)).texts.filter(text => text !== 'BASE')
+
+test('the model and effort of the request stand first in the band from the moment it is sent', async ($, on) => {
+  const w = world($, on)
+
+  expect((await bandTexts($))[0]).toBe('—')
+
+  const s = stream($, 't1', undefined, OPUS)
+  await w.clock.advance(1000)
+  await s.next()
+
+  expect((await bandTexts($)).slice(0, 3)).toEqual(['Opus 5.6 (high)', ' | ', 'Turn'])
+
+  await s.next()
+  await s.next()
+})
+
+test('a later request of the same turn replaces the model and leaves no effort behind', async ($, on) => {
+  const w = world($, on)
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: { model: 'claude-haiku-4-5' } })
+
+  const texts = await bandTexts($)
+
+  expect(texts[0]).toBe('Haiku 4.5')
+  expect(texts.join(' ')).not.toContain('high')
+})
+
+test('a subagent request leaves the model of the main loop', async ($, on) => {
+  const w = world($, on)
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+  await step($, w, { turnId: 'sub', agentId: 'a1', wait: 1000, content: 1000, request: { model: 'claude-haiku-4-5', effort: 'low' } })
+
+  expect((await bandTexts($))[0]).toBe('Opus 5.6 (high)')
+})
+
+test('the model is left out when use-model is off', async ($, on) => {
+  const w = world($, on, { band: { 'use-model': false } })
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+
+  const texts = await bandTexts($)
+
+  expect(texts[0]).toBe('Turn')
+  expect(texts.join(' ')).not.toContain('Opus')
+})
+
+test('an order with the model puts it there', async ($, on) => {
+  const w = world($, on, { band: { order: ['turns', 'model'] } })
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+
+  expect(inOrder((await bandTexts($)).join(' '), ['Turn', 'Opus 5.6 (high)', '--:--'])).toBe(true)
+})
+
+test('an order without the model keeps the model first', async ($, on) => {
+  const w = world($, on, { band: { order: ['context', 'turns'] } })
+  await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
+
+  expect(inOrder((await bandTexts($)).join(' '), ['Opus 5.6 (high)', '42%', 'Turn'])).toBe(true)
 })
