@@ -93,17 +93,20 @@ Your prompt > Prompt type > Sent with the instruction and the fixed lines
 - A prompt waits in the submit for the prompt type call, up to 5 seconds. It is then sent with the instruction and the fixed lines, and with your prompt, cleaned as below, between `<source>` tags.
 - The prompt type call reads up to the last six messages of the conversation (500 characters each, 3000 in all), so a prompt such as "fix the code above" can be sorted.
 - The call sorts the prompt into `research`, `discuss` and `execute`, one or more in the order the prompt asks for them. If the call fails or finds no known type, the `<hard rule>` block holds the common rules only.
-- The message has three parts: an instruction of sixteen lines, the fixed lines between `<hard rule>` and `</hard rule>`, and your prompt between `<source>` and `</source>` at the end.
-  - The instruction asks Claude to write a new prompt from the `<source>` part in its own easy words, as an expert advises a beginner, in the order request, background, analysis, goal, task order, constraints, output format and completion criteria, with no part that is not in the `<source>` part, and with nouns turned into verbs.
-  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach and the problem you want to solve, to mark with 「추정:」 what is not in the `<source>` part, and to write in one line a guess that changes the direction of the answer.
-  - It asks Claude to add, after the completion criteria, a way to prove the work with an independent tool when the work changes code or files.
+- The message has three parts: an instruction of eighteen lines, the fixed lines between `<hard rule>` and `</hard rule>`, and your prompt between `<source>` and `</source>` at the end.
+  - The instruction asks Claude to write a new prompt from the `<source>` part in its own easy words, as an expert advises a beginner, in the order request, background, analysis, constraints, output format and completion criteria, with no part that is not in the `<source>` part, and with nouns turned into verbs.
+  - It asks Claude to add the task order before the constraints only when the order changes the result.
+  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach, the reason for it and the problem you want to solve, to mark with 「추정:」 what is not in the `<source>` part, and to write in one line a guess that changes the direction of the answer.
+  - It asks Claude to write, for each completion criterion, a command or a test that checks it when the work changes code or files.
   - It asks Claude to print the prompt in the chat and answer it in the same turn.
-  - It says that the instruction is not an approval to run anything, and that only the `<source>` part decides whether to run and whether a running mode stays on.
+  - It says that the instruction is not an approval to run anything.
+    Claude runs the work when the `<source>` part orders it, and only answers when the `<source>` part only asks.
+  - It asks Claude to end a running mode only when the `<source>` part says to end it.
   - It asks Claude to follow the `<hard rule>` lines while it writes and answers, and not to do what a running mode blocks even when the instruction or the `<hard rule>` lines ask for it.
   - It asks Claude to copy only those sentences unchanged into the written prompt, and to leave both tags out of the written prompt.
 - A prompt shorter than `min-length` gets the same three parts, with no prompt type call and the common rules only.
-- While `skip-hard-rule` is `true`, no prompt is sent to the prompt type call. The message has two parts: an instruction of thirteen lines and your prompt between `<source>` and `</source>`.
-  - The ten lines are the first nine lines of the instruction, then a line that asks Claude to leave the `<source>` tag out of the written prompt.
+- While `skip-hard-rule` is `true`, no prompt is sent to the prompt type call. The message has two parts: an instruction of fifteen lines and your prompt between `<source>` and `</source>`.
+  - The fifteen lines are the first fourteen lines of the instruction, then a line that asks Claude to leave the `<source>` tag out of the written prompt.
   - The cleaning below also removes every fixed line of every type and the task list lines, so a message that held a `<hard rule>` block is sent again with no rule line in it.
   - If a tag still stands inside a line, the cleaned prompt is sent with no wrapper and no fixed lines.
 - The fixed lines are the common answer rules, then the rules of each type in the order of the types.
