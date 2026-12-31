@@ -98,12 +98,17 @@ Your prompt > Prompt type > Sent with the instruction and the fixed lines
   It is then sent as you typed it, with the instruction and the fixed lines in the `context` of `prompt.submit`.
 - The prompt type call reads up to the last six messages of the conversation (500 characters each, 3000 in all), so a prompt such as "fix the code above" can be sorted.
 - The call sorts the prompt into `research`, `discuss` and `execute`, one or more in the order the prompt asks for them. If the call fails or finds no known type, the `<hard rule>` block holds the common rules only.
-- The context has two parts: an instruction of twenty lines, and the fixed lines between `<hard rule>` and `</hard rule>`.
+- The context has two parts: an instruction of twenty-three lines, and the fixed lines between `<hard rule>` and `</hard rule>`.
   It is one entry, after any entry that another hook attached.
   - The instruction calls the prompt you typed 「원문」.
   - It asks Claude to write a new prompt from that text in its own easy words, as an expert advises a beginner, in the order request, background, analysis, constraints, output format and completion criteria, with no part that is not in the text, and with nouns turned into verbs.
   - It asks Claude to add the task order before the constraints only when the order changes the result.
-  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach, the reason for it and the problem you want to solve, to mark with 「추정:」 what is not in the text, and to write in one line a guess that changes the direction of the answer.
+  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach, the reason for it and the problem you want to solve, and to mark with 「추정:」 what is not in the text.
+  - It asks Claude to handle a reason that your text does not give in one of two ways.
+    Claude thinks of two likely reasons to choose between them.
+    - If the work is the same for both, Claude writes the reason with 「추정:」 and goes on without a question.
+    - If the work differs, Claude prints the prompt, asks you for the reason and changes no file until you answer.
+  - It asks Claude to write in one line any other guess that changes the direction of the answer.
   - It asks Claude to write, for each completion criterion, a command or a test that checks it when the work changes code or files.
   - It asks Claude to print the prompt in the chat before it uses any tool, and to answer it in the same turn.
   - It says that the instruction is not an approval to run anything.
@@ -113,7 +118,7 @@ Your prompt > Prompt type > Sent with the instruction and the fixed lines
   - It asks Claude to copy only those sentences unchanged into the written prompt, and to leave the `<hard rule>` tag out of the written prompt.
 - A prompt shorter than `min-length` gets the same two parts, with no prompt type call and the common rules only.
 - While `skip-hard-rule` is `true`, no prompt is sent to the prompt type call.
-  The context is then the first sixteen lines of the instruction, with no `<hard rule>` block.
+  The context is then the first nineteen lines of the instruction, with no `<hard rule>` block.
 - The fixed lines are the common answer rules, then the rules of each type in the order of the types.
   - The common rules ask for an investigation of the source data until nothing is left to check, a check with tools instead of a guess from memory, the result first, and facts apart from guesses.
   - The task list rules are added only when `env.CLAUDE_CODE_ENABLE_TODO_TOOLS` is the text `"1"` in the first settings file that sets it. They ask Claude to delete the task list items that do not relate to the prompt, and to make a task list first, then work the steps in order, for work of several steps.
@@ -177,6 +182,7 @@ An error in the mod passes the prompt on as you typed it, and a log row says why
 
 - Nothing in the chat shows the instruction or the fixed lines, so ctrl+o does not show what the model got either.
 - The prompt type call sees only a short slice of the conversation (see Flow).
+- Claude decides whether the reason changes the work, so it can go on without a question where you expected one.
 - The mod cannot check what Claude writes. Whether the prompt Claude writes carries the `<hard rule>` sentences unchanged depends on the instruction.
 - The mod knows only the wording of version 0.0.124 among the messages that hold the instruction in the prompt text.
   A message from an older version, or one whose instruction line was edited by hand, shows its whole text in the chat row and is sent whole when you send it again.
