@@ -8,8 +8,6 @@ export type Timing = { id: string; start: number; end: number }
 
 export type RunState = { runs: Run[]; failed: string[]; done: string[]; changes: Change[]; times: Timing[] }
 
-export type Wrap = { types: string[]; todo: boolean; rules?: boolean }
-
 export type BandState = {
   model: { id: string; effort?: string | number | undefined } | null
   turnId: string | null

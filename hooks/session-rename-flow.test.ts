@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 
-import { wrapText } from './upgrade-logic'
+import { legacyMessage } from './legacy-message'
 
 type World = {
   runs: { command: string; args: string }[]
@@ -225,7 +225,7 @@ test('a new prompt after a rename runs /rename again', async ($, on) => {
 
 test('the summary reads the typed text inside a prompt-upgrade wrapper', async ($, on) => {
   const w = world($, on, { summary: true })
-  await start($, 't1', wrapText('TYPED-TEXT', { types: [], todo: false }))
+  await start($, 't1', legacyMessage('TYPED-TEXT', '규칙 한 줄.'))
   await endOnly($, 't1')
   await settle(w)
 

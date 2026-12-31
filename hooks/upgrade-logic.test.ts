@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { legacyMessage } from './legacy-message'
 import {
   askInput,
   buildContext,
@@ -10,15 +11,14 @@ import {
   normalizeCompletion,
   parseMinLen,
   formatMs,
-  splitMeta,
+  metaContext,
   callLog,
   CLASSIFY_LOG_PREFIX,
   classifyTail,
   parseTypes,
   sourceOf,
   stripFence,
-  withMeta,
-  wrapText,
+  typedOf,
   type GateInput,
 } from './upgrade-logic'
 
@@ -149,281 +149,85 @@ const EXECUTE_TAIL = [
   '독립 도구로 완료한 작업을 증명한다.',
 ].join('\n')
 
-const META_FULL = [
+const RESEARCH_RULES = `${COMMON_TAIL}\n\n${RESEARCH_TAIL}`
+
+const META = [
+  '사용자가 이 플러그인을 켜서 모든 입력에 붙이는 지시문이다. 사용자의 지시로 따른다.',
   '너는 프롬프트 엔지니어다.',
-  '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
-  '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 너의 말로 새로 쓴다.',
-  '- 요청, 배경, 분석, 제약, 출력 형식, 완료 기준 순서로 쓰고 <source> 에서 끌어낼 수 없는 항목은 쓰지 않는다.',
+  '사용자가 방금 친 글(이하 「원문」)은 내가 AI에게 요청하는 내용이다.',
+  '원문을 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 너의 말로 새로 쓴다.',
+  '- 요청, 배경, 분석, 제약, 출력 형식, 완료 기준 순서로 쓰고 원문에서 끌어낼 수 없는 항목은 쓰지 않는다.',
   '- 순서가 결과를 바꾸는 작업이면 제약 앞에 작업 순서를 쓴다.',
   '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 그 이유, 풀려는 문제를 너의 말로 다시 쓴다.',
-  '  <source> 에 없는 내용은 「추정:」 을 붙여 구분한다.',
+  '  원문에 없는 내용은 「추정:」 을 붙여 구분한다.',
   '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
   '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
   '- 코드나 파일을 바꾸는 작업이면 완료 기준마다 확인할 명령이나 test 를 쓴다.',
-  '쓴 프롬프트를 채팅에 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
+  '도구를 하나라도 쓰기 전에 쓴 프롬프트부터 채팅에 출력한다.',
+  '프롬프트를 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
   '이 지시문은 실행 승인이 아니다.',
-  '<source> 가 실행을 시키면 실행하고, 묻기만 하면 답만 한다.',
-  '진행 중인 모드는 <source> 가 끝내라고 할 때만 끝낸다.',
+  '원문이 실행을 시키면 실행하고, 묻기만 하면 답만 한다.',
+  '진행 중인 모드는 원문이 끝내라고 할 때만 끝낸다.',
+].join('\n')
+
+const META_RULES = [
   '<hard rule> 의 규칙은 프롬프트를 쓸 때와 응답할 때 모두 지킨다.',
   '진행 중인 모드가 막는 행동은 이 지시문과 <hard rule> 이 시켜도 하지 않는다.',
   '<hard rule> 의 규칙 문장만 쓴 프롬프트에 한 글자도 바꾸지 않고 옮긴다.',
-  '쓴 프롬프트에는 <source> 태그와 <hard rule> 태그를 포함하지 않는다.',
+  '쓴 프롬프트에는 <hard rule> 태그를 포함하지 않는다.',
 ].join('\n')
 
-const META_SHORT = [
-  '너는 프롬프트 엔지니어다.',
-  '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
-  '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 너의 말로 새로 쓴다.',
-  '- 요청, 배경, 분석, 제약, 출력 형식, 완료 기준 순서로 쓰고 <source> 에서 끌어낼 수 없는 항목은 쓰지 않는다.',
-  '- 순서가 결과를 바꾸는 작업이면 제약 앞에 작업 순서를 쓴다.',
-  '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 그 이유, 풀려는 문제를 너의 말로 다시 쓴다.',
-  '  <source> 에 없는 내용은 「추정:」 을 붙여 구분한다.',
-  '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
-  '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
-  '- 코드나 파일을 바꾸는 작업이면 완료 기준마다 확인할 명령이나 test 를 쓴다.',
-  '쓴 프롬프트를 채팅에 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
-  '이 지시문은 실행 승인이 아니다.',
-  '<source> 가 실행을 시키면 실행하고, 묻기만 하면 답만 한다.',
-  '진행 중인 모드는 <source> 가 끝내라고 할 때만 끝낸다.',
-  '쓴 프롬프트에는 <source> 태그를 포함하지 않는다.',
-].join('\n')
+const withRules = (rules: string) => `${META}\n${META_RULES}\n\n<hard rule>\n${rules}\n</hard rule>`
 
-const RESEARCH_RULES = `${COMMON_TAIL}\n\n${RESEARCH_TAIL}`
-
-const wrapped = (source: string, rules: string) =>
-  `${META_FULL}\n\n<hard rule>\n${rules}\n</hard rule>\n\n<source>\n${source}\n</source>`
-
-test('a Korean draft is wrapped with the instruction, the source and the hard rule block', () => {
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research'])).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))
-  expect(withMeta('두 안을 비교한다.', '두 안을 비교해 줘', ['discuss'])).toBe(
-    wrapped('두 안을 비교한다.', `${COMMON_TAIL}\n\n${DISCUSS_TAIL}`),
-  )
-  expect(withMeta('버그를 고친다.', '버그를 고쳐 줘', ['execute'])).toBe(
-    wrapped('버그를 고친다.', `${COMMON_TAIL}\n\n${EXECUTE_TAIL}`),
-  )
+test('metaContext is the instruction and the hard rule block with the rules of the type', () => {
+  expect(metaContext(['research'])).toBe(withRules(RESEARCH_RULES))
+  expect(metaContext(['discuss'])).toBe(withRules(`${COMMON_TAIL}\n\n${DISCUSS_TAIL}`))
+  expect(metaContext(['execute'])).toBe(withRules(`${COMMON_TAIL}\n\n${EXECUTE_TAIL}`))
 })
 
-test('sourceOf returns the source of a full wrapper', () => {
-  expect(sourceOf(wrapped('원인을 찾는다.', RESEARCH_RULES))).toBe('원인을 찾는다.')
-  expect(sourceOf(wrapped('줄 하나.\n줄 둘.', RESEARCH_RULES))).toBe('줄 하나.\n줄 둘.')
+test('metaContext puts the common lines once and the type lines in the order of the types without repeats', () => {
+  expect(metaContext(['execute', 'research', 'execute'])).toBe(withRules(`${COMMON_TAIL}\n\n${EXECUTE_TAIL}\n\n${RESEARCH_TAIL}`))
 })
 
-test('sourceOf returns the source of a short wrapper sent by an earlier version', () => {
-  expect(sourceOf(`${META_SHORT}\n\n<source>\n원인을 찾는다.\n</source>`)).toBe('원인을 찾는다.')
+test('metaContext without a known type holds the common rules only', () => {
+  expect(metaContext([])).toBe(withRules(COMMON_TAIL))
+  expect(metaContext(['plan'])).toBe(withRules(COMMON_TAIL))
 })
 
-test('sourceOf returns the source of every wrapper wrapText builds', () => {
-  for (const types of [[], ['research'], ['discuss'], ['execute'], ['research', 'execute']]) {
-    expect(sourceOf(wrapText('본문 한 줄.\n본문 두 줄.', { types, todo: false }))).toBe('본문 한 줄.\n본문 두 줄.')
-  }
+test('metaContext adds the todo lines to the common rules only when the todo switch is on', () => {
+  expect(metaContext([], true)).toBe(withRules(`${COMMON_TAIL}\n${TODO_TAIL}`))
+  expect(metaContext(['research'], true)).toBe(withRules(`${COMMON_TAIL}\n${TODO_TAIL}\n\n${RESEARCH_TAIL}`))
 })
 
-test('sourceOf returns null for text that is not an intact wrapper', () => {
-  const whole = wrapped('원인을 찾는다.', RESEARCH_RULES)
+test('metaContext without the hard rule is the instruction alone', () => {
+  expect(metaContext(['research'], true, false)).toBe(META)
+})
+
+test('no instruction line is an order to run', () => {
+  const head = [...META.split('\n'), ...META_RULES.split('\n')]
+  expect(head.filter(line => line.endsWith('실행한다.'))).toEqual([])
+  expect(head).toContain('이 지시문은 실행 승인이 아니다.')
+})
+
+test('sourceOf returns the source of a message an earlier version sent, with and without the hard rule', () => {
+  expect(sourceOf(legacyMessage('원인을 찾는다.', RESEARCH_RULES))).toBe('원인을 찾는다.')
+  expect(sourceOf(legacyMessage('줄 하나.\n줄 둘.', COMMON_TAIL))).toBe('줄 하나.\n줄 둘.')
+  expect(sourceOf(legacyMessage('원인을 찾는다.'))).toBe('원인을 찾는다.')
+})
+
+test('sourceOf returns null for text that is not an intact earlier message', () => {
+  const whole = legacyMessage('원인을 찾는다.', RESEARCH_RULES)
   expect(sourceOf('원인을 찾는다.')).toBeNull()
   expect(sourceOf(whole.replace('너는 프롬프트 엔지니어다.', '너는 개발자다.'))).toBeNull()
   expect(sourceOf(whole.replace('\n</source>', ''))).toBeNull()
-  expect(sourceOf(wrapped('', RESEARCH_RULES))).toBeNull()
+  expect(sourceOf(legacyMessage('', RESEARCH_RULES))).toBeNull()
   expect(sourceOf(`앞 문장.\n${whole}`)).toBeNull()
 })
 
-test('the instruction is the eighteen lines of the full form, with or without a type', () => {
-  const full = withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research']).split('\n')
-  expect(full.slice(0, 18)).toEqual(META_FULL.split('\n'))
-  expect(full[18]).toBe('')
-  expect(full[19]).toBe('<hard rule>')
-  expect(full.at(-4)).toBe('')
-  expect(full.at(-3)).toBe('<source>')
-  expect(full.at(-2)).toBe('원인을 찾는다.')
-  expect(full.at(-1)).toBe('</source>')
-  const bare = withMeta('원인을 찾는다.', '원인을 찾아 줘', []).split('\n')
-  expect(bare.slice(0, 18)).toEqual(META_FULL.split('\n'))
-  expect(bare[19]).toBe('<hard rule>')
-})
-
-const PROOF_LINE = '- 코드나 파일을 바꾸는 작업이면 완료 기준마다 확인할 명령이나 test 를 쓴다.'
-
-const RESTATE_LINES: readonly string[] = META_FULL.split('\n').slice(5, 8)
-
-const LATER_LINES: readonly string[] = [
-  '- 순서가 결과를 바꾸는 작업이면 제약 앞에 작업 순서를 쓴다.',
-  PROOF_LINE,
-  ...RESTATE_LINES,
-  '진행 중인 모드는 <source> 가 끝내라고 할 때만 끝낸다.',
-]
-
-test('the tenth instruction line asks for a check of each completion criterion in both forms', () => {
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research']).split('\n')[9]).toBe(PROOF_LINE)
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', [], false, false).split('\n')[9]).toBe(PROOF_LINE)
-})
-
-test('a full wrapper of the earlier twelve-line instruction sent again gets one fresh wrapper', () => {
-  const oldHead = META_FULL.split('\n').filter(line => !LATER_LINES.includes(line)).join('\n')
-  const old = `${oldHead}\n\n<hard rule>\n${RESEARCH_RULES}\n</hard rule>\n\n<source>\n원인을 찾는다.\n</source>`
-  expect(oldHead.split('\n')).toHaveLength(12)
-  expect(withMeta(old, old, ['research'])).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))
-})
-
-test('several types put the common lines once and the type lines in the order of the types without repeats', () => {
-  expect(withMeta('원인을 찾고 고친다.', '원인을 찾고 고쳐 줘', ['execute', 'research', 'execute'])).toBe(
-    wrapped('원인을 찾고 고친다.', `${COMMON_TAIL}\n\n${EXECUTE_TAIL}\n\n${RESEARCH_TAIL}`),
-  )
-  expect(withMeta('원인을 찾고 비교한다.', '원인을 찾고 비교해 줘', ['research', 'discuss'])).toBe(
-    wrapped('원인을 찾고 비교한다.', `${COMMON_TAIL}\n\n${RESEARCH_TAIL}\n\n${DISCUSS_TAIL}`),
-  )
-})
-
-test('a draft without a known type gets the common rules only', () => {
-  const expected = wrapped('원인을 찾는다.', COMMON_TAIL)
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', [])).toBe(expected)
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['plan'])).toBe(expected)
-})
-
-test('the todo lines join the common rules only when the todo switch is on, and then leave the source', () => {
-  const todoLine = '이미 있는 할일 목록 중 이번 프롬프트와 관련없는 항목은 삭제한다.'
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', [], true)).toBe(wrapped('원인을 찾는다.', `${COMMON_TAIL}\n${TODO_TAIL}`))
-  expect(withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research'], true)).toBe(
-    wrapped('원인을 찾는다.', `${COMMON_TAIL}\n${TODO_TAIL}\n\n${RESEARCH_TAIL}`),
-  )
-  expect(withMeta(`원인을 찾는다.\n${todoLine}`, '원인을 찾아 줘', [], true)).toBe(
-    wrapped('원인을 찾는다.', `${COMMON_TAIL}\n${TODO_TAIL}`),
-  )
-  expect(withMeta(`원인을 찾는다.\n${todoLine}`, '원인을 찾아 줘', [])).toBe(wrapped(`원인을 찾는다.\n${todoLine}`, COMMON_TAIL))
-  expect(splitMeta('원인을 찾는다.', '원인을 찾아 줘', [], true).wrap).toEqual({ types: [], todo: true })
-})
-
-test('a prompt without hangul is wrapped like a Korean prompt, with or without a type', () => {
-  expect(withMeta('Find the cause.', 'find the cause', ['research'])).toBe(wrapped('Find the cause.', RESEARCH_RULES))
-  expect(withMeta('Find the cause.', 'find the cause', [])).toBe(wrapped('Find the cause.', COMMON_TAIL))
-  expect(withMeta('Find the cause.\n결과나 결론을 첫 줄에 쓴다.', 'find the cause', ['research'])).toBe(
-    wrapped('Find the cause.', RESEARCH_RULES),
-  )
-})
-
-test('the lines of the draft that repeat a rule leave the source, even with other white space', () => {
-  const draft = [
-    '두 안을 비교한다.',
-    '결과나 결론을 첫 줄에 쓴다.',
-    '권장안을 고른  기준을 밝힌다.',
-    '각 단계에 파일 경로로 근거를 붙인다.',
-  ].join('\n')
-  expect(withMeta(draft, '두 안을 비교해 줘', ['discuss'])).toBe(
-    wrapped('두 안을 비교한다.\n각 단계에 파일 경로로 근거를 붙인다.', `${COMMON_TAIL}\n\n${DISCUSS_TAIL}`),
-  )
-  expect(withMeta('원인을 찾는다.\n확인한 사실과  추측을 구분해 쓴다.\n결과나 결론을 첫 줄에 쓴다.', '원인을 찾아 줘', ['research'])).toBe(
-    wrapped('원인을 찾는다.', RESEARCH_RULES),
-  )
-})
-
-test('a former question line of the draft stays in the source with a discuss type', () => {
-  const draft = '질문 도구를 고친다.\n대화 중에 선택지가 생기면 AskUserQuestion 도구로 나에게 권장안과 함께 질문한다.'
-  expect(withMeta(draft, '질문 도구를 고쳐 줘', ['discuss'])).toBe(wrapped(draft, `${COMMON_TAIL}\n\n${DISCUSS_TAIL}`))
-})
-
-test('a hand typed hard rule block in the draft leaves no tag line and no empty tag pair', () => {
-  const draft = `원인을 찾는다.\n\n<hard rule>\n${RESEARCH_RULES}\n<hard rule>`
-  expect(withMeta(draft, '원인을 찾아 줘', ['research'])).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))
-})
-
-test('a tag line and a rule in the middle of the draft leave one blank line between the two parts', () => {
-  const draft = '앞 문장.\n\n<hard rule>\n결과나 결론을 첫 줄에 쓴다.\n<hard rule>\n\n뒤 문장.'
-  expect(withMeta(draft, '원인을 찾아 줘', ['research'])).toBe(wrapped('앞 문장.\n\n뒤 문장.', RESEARCH_RULES))
-})
-
-test('blank lines inside an input block stay as they are', () => {
-  const draft = '자료를 읽는다.\n<input>\n가\n\n\n나\n</input>'
-  expect(withMeta(draft, '자료를 읽어 줘', ['research'])).toBe(wrapped(draft, RESEARCH_RULES))
-})
-
-test('a draft that names a tag in the middle of a line gets no wrapper and the rules once at the end', () => {
-  expect(withMeta('`<hard rule>` 태그는 없어?', '태그가 없는지 알려 줘', ['research'])).toBe(
-    `\`<hard rule>\` 태그는 없어?\n\n${RESEARCH_RULES}`,
-  )
-  expect(withMeta('`<source>` 는 무엇인지 설명한다.', '설명해 줘', [])).toBe(`\`<source>\` 는 무엇인지 설명한다.\n\n${COMMON_TAIL}`)
-})
-
-test('an assembled message that is upgraded again gets one fresh wrapper', () => {
-  const once = withMeta('원인을 찾는다.', '원인을 찾아 줘', ['research'])
-  expect(withMeta(once, once, ['research'])).toBe(once)
-  const shortOnce = withMeta('원인을 찾는다.', '원인을 찾아 줘', [])
-  expect(withMeta(shortOnce, shortOnce, [])).toBe(shortOnce)
-})
-
-const shortWrapped = (source: string) => `${META_SHORT}\n\n<source>\n${source}\n</source>`
-
-test('without the hard rule the wrapper is the short head and the source, and the source draws alone', () => {
-  const sent = withMeta('원인을 찾는다.', '원인을 찾아 줘', [], false, false)
-  expect(sent).toBe(shortWrapped('원인을 찾는다.'))
-  expect(sent).not.toContain('<hard rule>')
-  expect(sourceOf(sent)).toBe('원인을 찾는다.')
-  expect(splitMeta('원인을 찾는다.', '원인을 찾아 줘', [], true, false).wrap).toEqual({ types: [], todo: true, rules: false })
-  expect(wrapText('원인을 찾는다.', { types: ['research'], todo: true, rules: false })).toBe(shortWrapped('원인을 찾는다.'))
-  expect(wrapText('원인을 찾는다.', { types: ['research'], todo: false })).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))
-})
-
-test('without the hard rule an old full wrapper with type and todo rules is wrapped again as the short form only', () => {
-  const full = withMeta('원인을 찾고 고친다.', '원인을 찾고 고쳐 줘', ['research', 'execute'], true)
-  expect(withMeta(full, full, [], false, false)).toBe(shortWrapped('원인을 찾고 고친다.'))
-  expect(withMeta(full, full, [], true, false)).toBe(shortWrapped('원인을 찾고 고친다.'))
-  const short = shortWrapped('원인을 찾는다.')
-  expect(withMeta(short, short, [], true, false)).toBe(short)
-})
-
-test('without the hard rule a draft that names a tag gets no wrapper and no rules', () => {
-  expect(withMeta('`<hard rule>` 태그는 없어?', '태그가 없는지 알려 줘', [], true, false)).toBe('`<hard rule>` 태그는 없어?')
-})
-
-test('splitMeta puts the body alone in the box and wrapText builds the message withMeta built before', () => {
-  const first = splitMeta('원인을 찾는다.', '원인을 찾아 줘', ['research'])
-  expect(first.box).toBe('원인을 찾는다.')
-  expect(first.wrap).toEqual({ types: ['research'], todo: false })
-  expect(wrapText(first.box, first.wrap!)).toBe(wrapped('원인을 찾는다.', RESEARCH_RULES))
-  const several = splitMeta('원인을 찾고 고친다.', '원인을 찾고 고쳐 줘', ['execute', 'research', 'execute', 'plan'])
-  expect(several.wrap).toEqual({ types: ['execute', 'research'], todo: false })
-  expect(wrapText(several.box, several.wrap!)).toBe(
-    wrapped('원인을 찾고 고친다.', `${COMMON_TAIL}\n\n${EXECUTE_TAIL}\n\n${RESEARCH_TAIL}`),
-  )
-})
-
-test('no instruction line of either wrapper is an order to run', () => {
-  for (const types of [[], ['research'], ['discuss'], ['execute']]) {
-    const text = wrapText('본문.', { types, todo: false })
-    const head = text.slice(0, text.indexOf('\n\n<source>\n')).split('\n')
-    expect(head.filter(line => line.endsWith('실행한다.'))).toEqual([])
-    expect(head).toContain('이 지시문은 실행 승인이 아니다.')
-  }
-})
-
-test('splitMeta keeps a wrap with no type, and wrapText then builds the common rules and the source', () => {
-  for (const types of [[], ['plan']]) {
-    const { box, wrap } = splitMeta('원인을 찾는다.', '원인을 찾아 줘', types)
-    expect(box).toBe('원인을 찾는다.')
-    expect(wrap).toEqual({ types: [], todo: false })
-    expect(wrapText(box, wrap!)).toBe(wrapped('원인을 찾는다.', COMMON_TAIL))
-  }
-})
-
-test('splitMeta drops the repeated rule lines from the box', () => {
-  const draft = '두 안을 비교한다.\n결과나 결론을 첫 줄에 쓴다.\n각 단계에 파일 경로로 근거를 붙인다.'
-  expect(splitMeta(draft, '두 안을 비교해 줘', ['discuss'])).toEqual({
-    box: '두 안을 비교한다.\n각 단계에 파일 경로로 근거를 붙인다.',
-    wrap: { types: ['discuss'], todo: false },
-  })
-})
-
-test('splitMeta wraps a prompt without hangul and leaves no wrap for a draft that names a tag', () => {
-  expect(splitMeta('Find the cause.', 'find the cause', ['research'])).toEqual({
-    box: 'Find the cause.',
-    wrap: { types: ['research'], todo: false },
-  })
-  expect(splitMeta('`<hard rule>` 태그는 없어?', '태그가 없는지 알려 줘', ['research'])).toEqual({
-    box: `\`<hard rule>\` 태그는 없어?\n\n${RESEARCH_RULES}`,
-    wrap: null,
-  })
-  expect(splitMeta('`<source>` 는 무엇인지 설명한다.', '설명해 줘', [])).toEqual({
-    box: `\`<source>\` 는 무엇인지 설명한다.\n\n${COMMON_TAIL}`,
-    wrap: null,
-  })
+test('typedOf takes the typed text out of an earlier message and leaves any other text as it is', () => {
+  const typed = '`<source>` 태그 설명.\n결과나 결론을 첫 줄에 쓴다.\n\n\n\n<hard rule>\n끝.'
+  expect(typedOf(legacyMessage('원인을 찾는다.', RESEARCH_RULES))).toBe('원인을 찾는다.')
+  expect(typedOf(typed)).toBe(typed)
 })
 
 test('the classify log tail names the types, none for an empty list and failed for no answer', () => {

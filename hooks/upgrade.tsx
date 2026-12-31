@@ -15,12 +15,13 @@ import {
   CLASSIFY_LOG_PREFIX,
   classifyTail,
   decideGate,
+  metaContext,
   MIN_LEN,
   normalizeCompletion,
   parseMinLen,
   parseTypes,
   sourceOf,
-  withMeta,
+  typedOf,
 } from './upgrade-logic'
 import { CALLS, CLASSIFY_SYSTEM } from './upgrade-prompts'
 import {
@@ -174,7 +175,9 @@ const readContext = async ($: EngineInterface): Promise<string> => {
   }
 }
 
-const interceptOrPass = async ($: EngineInterface, e: PromptSubmitInput): Promise<string | null> => {
+type Rewrite = Pick<PromptSubmitInput, 'text' | 'context'>
+
+const interceptOrPass = async ($: EngineInterface, e: PromptSubmitInput): Promise<Rewrite | null> => {
   const { isEnabled, skipTrigger, skipRules, minLen, silentTriggers, offTriggers, todo } = await settingsOf($)
   const gate = decideGate({
     text: e.text,
@@ -186,11 +189,12 @@ const interceptOrPass = async ($: EngineInterface, e: PromptSubmitInput): Promis
     skipTrigger,
   })
   if (!gate.intercept) return null
-  if ('off' in gate) return gate.text
+  if ('off' in gate) return { text: gate.text }
 
-  const types = skipRules || 'short' in gate ? [] : await classify($, gate.text, await readContext($))
+  const text = typedOf(gate.text)
+  const types = skipRules || 'short' in gate ? [] : await classify($, text, await readContext($))
 
-  return withMeta(gate.text, gate.text, types, todo, !skipRules)
+  return { text, context: [...(e.context ?? []), metaContext(types, todo, !skipRules)] }
 }
 
 export const registerUpgrade = (on: Parameters<Register>[0]): void => {
@@ -202,14 +206,14 @@ export const registerUpgrade = (on: Parameters<Register>[0]): void => {
     } catch (cause) {
       abandon($, cause)
     }
-    let rewritten: string | null = null
+    let rewritten: Rewrite | null = null
     try {
       rewritten = await interceptOrPass($, e)
     } catch (cause) {
       abandon($, cause)
     }
 
-    const submitted = await next(rewritten === null ? e : { ...e, text: rewritten })
+    const submitted = await next(rewritten === null ? e : { ...e, ...rewritten })
 
     await recount($)
 

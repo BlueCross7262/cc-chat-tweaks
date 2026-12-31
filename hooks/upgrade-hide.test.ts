@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 
-import { wrapText } from './upgrade-logic'
+import { legacyMessage } from './legacy-message'
 
 const PLUGIN = 'cc-chat-tweaks'
 const SOURCE = '로그인 버그를 고친다.'
@@ -28,11 +28,10 @@ const rowText = async ($: Engine, text: string, origin: object): Promise<string>
   return drawn
 }
 
-test('a prompt row the person sent shows only the source of the wrapper', async ($, on) => {
+test('a prompt row an earlier version sent shows only the source of the wrapper', async ($, on) => {
   world(on)
-  expect(await rowText($, wrapText(SOURCE, { types: ['execute'], todo: false }), composer)).toBe(SOURCE)
-  expect(await rowText($, wrapText(SOURCE, { types: [], todo: false }), composer)).toBe(SOURCE)
-  expect(await rowText($, wrapText(SOURCE, { types: [], todo: false, rules: false }), composer)).toBe(SOURCE)
+  expect(await rowText($, legacyMessage(SOURCE, '규칙 한 줄.'), composer)).toBe(SOURCE)
+  expect(await rowText($, legacyMessage(SOURCE), composer)).toBe(SOURCE)
 })
 
 test('a row that holds no wrapper is drawn as it is', async ($, on) => {
@@ -42,11 +41,11 @@ test('a row that holds no wrapper is drawn as it is', async ($, on) => {
 
 test('a row sent through Remote Control shows only the source', async ($, on) => {
   world(on)
-  expect(await rowText($, wrapText(SOURCE, { types: ['execute'], todo: false }), { kind: 'bridge' })).toBe(SOURCE)
+  expect(await rowText($, legacyMessage(SOURCE, '규칙 한 줄.'), { kind: 'bridge' })).toBe(SOURCE)
 })
 
 test('a row from another sender keeps its wrapper', async ($, on) => {
   world(on)
-  const text = wrapText(SOURCE, { types: ['execute'], todo: false })
+  const text = legacyMessage(SOURCE, '규칙 한 줄.')
   expect(await rowText($, text, other)).toBe(text)
 })

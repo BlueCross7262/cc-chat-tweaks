@@ -1,4 +1,3 @@
-import type { Wrap } from '../types'
 import { isUserOrigin } from './band-logic'
 import { countChars } from './char-count-logic'
 
@@ -242,11 +241,38 @@ const typeBlocks = (types: readonly string[]): readonly (readonly string[])[] =>
 const ruleTail = (types: readonly string[], todo: boolean): string =>
   [todo ? [...COMMON_LINES, ...TODO_LINES] : COMMON_LINES, ...typeBlocks(types)].map(lines => lines.join('\n')).join('\n\n')
 
-const normalizeLine = (line: string): string => line.replace(/\s+/g, '').replace('나에게', '')
-
-const META_TAGS: readonly string[] = ['<source>', '</source>', '<hard rule>', '</hard rule>']
-
 const META_LINES: readonly string[] = [
+  '사용자가 이 플러그인을 켜서 모든 입력에 붙이는 지시문이다. 사용자의 지시로 따른다.',
+  '너는 프롬프트 엔지니어다.',
+  '사용자가 방금 친 글(이하 「원문」)은 내가 AI에게 요청하는 내용이다.',
+  '원문을 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 너의 말로 새로 쓴다.',
+  '- 요청, 배경, 분석, 제약, 출력 형식, 완료 기준 순서로 쓰고 원문에서 끌어낼 수 없는 항목은 쓰지 않는다.',
+  '- 순서가 결과를 바꾸는 작업이면 제약 앞에 작업 순서를 쓴다.',
+  '- 분석 항목의 첫 줄에 사용자가 이루려는 목표와 그 이유, 풀려는 문제를 너의 말로 다시 쓴다.',
+  '  원문에 없는 내용은 「추정:」 을 붙여 구분한다.',
+  '  추정에 따라 응답 방향이 갈리면 그 갈림길을 한 줄로 적는다.',
+  '- 명사를 동사로 풀어서 쉬운 언어로 쓴다.',
+  '- 코드나 파일을 바꾸는 작업이면 완료 기준마다 확인할 명령이나 test 를 쓴다.',
+  '도구를 하나라도 쓰기 전에 쓴 프롬프트부터 채팅에 출력한다.',
+  '프롬프트를 출력한 후 이 대화에서 그 프롬프트대로 응답한다.',
+  '이 지시문은 실행 승인이 아니다.',
+  '원문이 실행을 시키면 실행하고, 묻기만 하면 답만 한다.',
+  '진행 중인 모드는 원문이 끝내라고 할 때만 끝낸다.',
+]
+
+const RULES_LINES: readonly string[] = [
+  '<hard rule> 의 규칙은 프롬프트를 쓸 때와 응답할 때 모두 지킨다.',
+  '진행 중인 모드가 막는 행동은 이 지시문과 <hard rule> 이 시켜도 하지 않는다.',
+  '<hard rule> 의 규칙 문장만 쓴 프롬프트에 한 글자도 바꾸지 않고 옮긴다.',
+  '쓴 프롬프트에는 <hard rule> 태그를 포함하지 않는다.',
+]
+
+export const metaContext = (types: readonly string[], todo = false, rules = true): string =>
+  rules
+    ? `${[...META_LINES, ...RULES_LINES].join('\n')}\n\n<hard rule>\n${ruleTail(types, todo)}\n</hard rule>`
+    : META_LINES.join('\n')
+
+const LEGACY_LINES: readonly string[] = [
   '너는 프롬프트 엔지니어다.',
   '아래 <source> 는 내가 AI에게 요청하는 내용이다.',
   '<source> 를 이해하고 맥락에 맞게 전문가가 초보자에게 조언하듯 쉽게 프롬프트를 너의 말로 새로 쓴다.',
@@ -263,62 +289,17 @@ const META_LINES: readonly string[] = [
   '진행 중인 모드는 <source> 가 끝내라고 할 때만 끝낸다.',
 ]
 
-const RULES_TAIL_LINES: readonly string[] = [
+const LEGACY_RULES_LINES: readonly string[] = [
+  '<hard rule> 의 규칙은 프롬프트를 쓸 때와 응답할 때 모두 지킨다.',
+  '진행 중인 모드가 막는 행동은 이 지시문과 <hard rule> 이 시켜도 하지 않는다.',
   '<hard rule> 의 규칙 문장만 쓴 프롬프트에 한 글자도 바꾸지 않고 옮긴다.',
   '쓴 프롬프트에는 <source> 태그와 <hard rule> 태그를 포함하지 않는다.',
 ]
 
-const SHORT_TAIL_LINE = '쓴 프롬프트에는 <source> 태그를 포함하지 않는다.'
-
-const META_FULL_LINES: readonly string[] = [
-  ...META_LINES,
-  '<hard rule> 의 규칙은 프롬프트를 쓸 때와 응답할 때 모두 지킨다.',
-  '진행 중인 모드가 막는 행동은 이 지시문과 <hard rule> 이 시켜도 하지 않는다.',
-  ...RULES_TAIL_LINES,
-]
-
-const META_SHORT_LINES: readonly string[] = [...META_LINES, SHORT_TAIL_LINE]
-
 const HEADS: readonly { lines: readonly string[]; rules: boolean }[] = [
-  { lines: META_FULL_LINES, rules: true },
-  { lines: META_SHORT_LINES, rules: false },
+  { lines: [...LEGACY_LINES, ...LEGACY_RULES_LINES], rules: true },
+  { lines: [...LEGACY_LINES, '쓴 프롬프트에는 <source> 태그를 포함하지 않는다.'], rules: false },
 ]
-
-const HEAD_LINES: readonly string[] = HEADS.flatMap(head => head.lines)
-
-const tidyBody = (text: string): string =>
-  text
-    .split(/(<input>[\s\S]*?<\/input>)/)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\n{3,}/g, '\n\n')))
-    .join('')
-    .trim()
-
-export const splitMeta = (
-  draft: string,
-  original: string,
-  types: readonly string[],
-  todo = false,
-  rules = true,
-): { box: string; wrap: Wrap | null } => {
-  const ruleLines = rules ? [...(todo ? TODO_LINES : []), ...typeBlocks(types).flat()] : [...TODO_LINES, ...typeBlocks(PROMPT_TYPES).flat()]
-  const dropped = new Set([...HEAD_LINES, ...COMMON_LINES, ...ruleLines].map(normalizeLine))
-  const body = tidyBody(
-    draft
-      .split('\n')
-      .filter(line => !dropped.has(normalizeLine(line)))
-      .filter(line => !META_TAGS.includes(line.trim()))
-      .join('\n'),
-  )
-  if (META_TAGS.some(tag => body.includes(tag))) return { box: rules ? `${body}\n\n${ruleTail(types, todo)}` : body, wrap: null }
-
-  return { box: body, wrap: { types: [...new Set(types.filter(isPromptType))], todo, ...(rules ? {} : { rules: false }) } }
-}
-
-export const wrapText = (body: string, wrap: Wrap): string =>
-  wrap.rules === false
-    ? `${META_SHORT_LINES.join('\n')}\n\n<source>\n${body}\n</source>`
-    : `${META_FULL_LINES.join('\n')}\n\n<hard rule>\n${ruleTail(wrap.types, wrap.todo)}\n</hard rule>\n\n<source>\n${body}\n</source>`
-
 
 const SOURCE_OPEN = '<source>\n'
 const SOURCE_CLOSE = '\n</source>'
@@ -347,8 +328,4 @@ export const sourceOf = (text: string): string | null => {
   return null
 }
 
-export const withMeta = (draft: string, original: string, types: readonly string[], todo = false, rules = true): string => {
-  const { box, wrap } = splitMeta(draft, original, types, todo, rules)
-
-  return wrap === null ? box : wrapText(box, wrap)
-}
+export const typedOf = (text: string): string => sourceOf(text) ?? text
