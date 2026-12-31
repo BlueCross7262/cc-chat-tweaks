@@ -2,8 +2,11 @@
 
 A feature of cc-chat-tweaks.
 It intercepts a prompt you submit and sends it at once.
-The text is sent as a message that asks Claude to write a prompt from your text, print it in the chat and answer it.
-The message says that it is not an approval to run anything. It says that the `<source>` part alone decides whether a running mode, such as a discussion mode, stays on.
+Your prompt goes out as you typed it.
+The mod attaches an instruction beside it that asks Claude to write a prompt from your text, print it in the chat and answer it.
+The instruction travels as prompt context: Claude reads it, and the chat, the up arrow history and `/rewind` show your text alone.
+The instruction says that it is not an approval to run anything.
+It says that your text alone decides whether a running mode, such as a discussion mode, stays on.
 This applies to a prompt in any language, with or without Korean characters.
 
 ## Security notice
@@ -39,7 +42,7 @@ A key that is absent uses its default.
 |---|---|---|
 | `use` | `true` | Intercept your prompts and send them with the instruction and the fixed lines. |
 | `skip-silent-trigger` | `true` | Option of `use`. When `true`, the trigger check is skipped and every prompt is upgraded; a prompt shorter than `min-length` gets no prompt type call and only the common rules in the `<hard rule>` block. When `false`, only a prompt with the trigger is upgraded and any other prompt passes through unchanged. |
-| `skip-hard-rule` | `false` | Option of `use`. When `true`, the message has no `<hard rule>` block and no prompt type call is made. `min-length`, `models.classify.model`, `models.classify.effort` and `/prompt-upgrade threshold` then have no effect. |
+| `skip-hard-rule` | `false` | Option of `use`. When `true`, the instruction has no `<hard rule>` block and no prompt type call is made. `min-length`, `models.classify.model`, `models.classify.effort` and `/prompt-upgrade threshold` then have no effect. |
 | `silent-triggers` | `["+++"]` | The trigger texts, as an array of strings. Any one of them at the start or the end of a prompt is a trigger. Each entry is trimmed and has no length limit. An entry that is blank or not text is dropped, a repeated entry counts once, and only the first 10 entries are used. An array with no valid entry uses the default. The old key `silent-trigger` is not read. |
 | `silent-off-triggers` | `["---"]` | Option of `use`. The texts that turn the upgrade off for one prompt, as an array of strings. Any one of them at the start or the end of a prompt is a trigger. It stays in the prompt. The entry rules are those of `silent-triggers`, except that an empty array `[]` is valid and turns the opt-out off. |
 | `min-length` | `10` | Shortest prompt that gets the prompt type call and the type rules, in characters. A prompt shorter than this gets no prompt type call, and its `<hard rule>` block holds the common rules only. A character is a grapheme, as in the character count label, and white space at both ends is left out. A whole number from 1 to 10000. It beats the value set by `/prompt-upgrade threshold`. |
@@ -89,38 +92,42 @@ A model the engine refuses makes the call fail, and the prompt goes out with the
 Your prompt > Prompt type > Sent with the instruction and the fixed lines
 ```
 
-- No prompt is dropped and nothing goes to the prompt box. The prompt you typed is sent in the same submit.
-- A prompt waits in the submit for the prompt type call, up to 5 seconds. It is then sent with the instruction and the fixed lines, and with your prompt, cleaned as below, between `<source>` tags.
+- No prompt is dropped and nothing goes to the prompt box.
+  The prompt you typed is sent in the same submit.
+- A prompt waits in the submit for the prompt type call, up to 5 seconds.
+  It is then sent as you typed it, with the instruction and the fixed lines in the `context` of `prompt.submit`.
 - The prompt type call reads up to the last six messages of the conversation (500 characters each, 3000 in all), so a prompt such as "fix the code above" can be sorted.
 - The call sorts the prompt into `research`, `discuss` and `execute`, one or more in the order the prompt asks for them. If the call fails or finds no known type, the `<hard rule>` block holds the common rules only.
-- The message has three parts: an instruction of eighteen lines, the fixed lines between `<hard rule>` and `</hard rule>`, and your prompt between `<source>` and `</source>` at the end.
-  - The instruction asks Claude to write a new prompt from the `<source>` part in its own easy words, as an expert advises a beginner, in the order request, background, analysis, constraints, output format and completion criteria, with no part that is not in the `<source>` part, and with nouns turned into verbs.
+- The context has two parts: an instruction of twenty lines, and the fixed lines between `<hard rule>` and `</hard rule>`.
+  It is one entry, after any entry that another hook attached.
+  - The instruction calls the prompt you typed 「원문」.
+  - It asks Claude to write a new prompt from that text in its own easy words, as an expert advises a beginner, in the order request, background, analysis, constraints, output format and completion criteria, with no part that is not in the text, and with nouns turned into verbs.
   - It asks Claude to add the task order before the constraints only when the order changes the result.
-  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach, the reason for it and the problem you want to solve, to mark with 「추정:」 what is not in the `<source>` part, and to write in one line a guess that changes the direction of the answer.
+  - It asks Claude to restate in its own words, in the first line of the analysis part, the goal you want to reach, the reason for it and the problem you want to solve, to mark with 「추정:」 what is not in the text, and to write in one line a guess that changes the direction of the answer.
   - It asks Claude to write, for each completion criterion, a command or a test that checks it when the work changes code or files.
-  - It asks Claude to print the prompt in the chat and answer it in the same turn.
+  - It asks Claude to print the prompt in the chat before it uses any tool, and to answer it in the same turn.
   - It says that the instruction is not an approval to run anything.
-    Claude runs the work when the `<source>` part orders it, and only answers when the `<source>` part only asks.
-  - It asks Claude to end a running mode only when the `<source>` part says to end it.
+    Claude runs the work when the text orders it, and only answers when the text only asks.
+  - It asks Claude to end a running mode only when the text says to end it.
   - It asks Claude to follow the `<hard rule>` lines while it writes and answers, and not to do what a running mode blocks even when the instruction or the `<hard rule>` lines ask for it.
-  - It asks Claude to copy only those sentences unchanged into the written prompt, and to leave both tags out of the written prompt.
-- A prompt shorter than `min-length` gets the same three parts, with no prompt type call and the common rules only.
-- While `skip-hard-rule` is `true`, no prompt is sent to the prompt type call. The message has two parts: an instruction of fifteen lines and your prompt between `<source>` and `</source>`.
-  - The fifteen lines are the first fourteen lines of the instruction, then a line that asks Claude to leave the `<source>` tag out of the written prompt.
-  - The cleaning below also removes every fixed line of every type and the task list lines, so a message that held a `<hard rule>` block is sent again with no rule line in it.
-  - If a tag still stands inside a line, the cleaned prompt is sent with no wrapper and no fixed lines.
+  - It asks Claude to copy only those sentences unchanged into the written prompt, and to leave the `<hard rule>` tag out of the written prompt.
+- A prompt shorter than `min-length` gets the same two parts, with no prompt type call and the common rules only.
+- While `skip-hard-rule` is `true`, no prompt is sent to the prompt type call.
+  The context is then the first sixteen lines of the instruction, with no `<hard rule>` block.
 - The fixed lines are the common answer rules, then the rules of each type in the order of the types.
   - The common rules ask for an investigation of the source data until nothing is left to check, a check with tools instead of a guess from memory, the result first, and facts apart from guesses.
   - The task list rules are added only when `env.CLAUDE_CODE_ENABLE_TODO_TOOLS` is the text `"1"` in the first settings file that sets it. They ask Claude to delete the task list items that do not relate to the prompt, and to make a task list first, then work the steps in order, for work of several steps.
   - The `research` rules ask for evidence on every claim and for a claim that rests on memory to be marked as a guess.
   - The `discuss` rules ask for the questions in order with an easy explanation before each, and for one recommendation first with the reason and the criteria for it.
   - The `execute` rules ask for done, failed and skipped work, and for proof of the done work with an independent tool.
-- Before the mod builds the message, it cleans your prompt. It removes every line that repeats a fixed line or an instruction line, ignoring white space and the word "나에게", and every line that holds only one of the four tags. It reduces a run of blank lines to one blank line outside `<input>` blocks, and trims both ends. So a message that is sent again gets one fresh wrapper.
-- If a tag still stands inside a line, for example when the prompt talks about the tags, the mod adds no wrapper. The prompt then ends with the fixed lines once.
-- The prompt row in the chat shows only the part between `<source>` and `</source>`. The instruction and the `<hard rule>` block are not drawn, in the ctrl+o view too.
-  This changes the drawing only. The message the model gets still holds the instruction and the fixed lines.
-  A row is cut only when its text is a wrapper that the mod built and the person sent from the prompt box or through Remote Control. Any other row is drawn as it is.
-  This drawing rule is for the terminal. Whether the Remote Control app draws the wrapper is not checked.
+- The mod changes your prompt in two ways only: it removes a silent trigger, and it trims both ends.
+  A line that repeats a fixed line, a tag and a run of blank lines stay as you typed them.
+- Versions up to 0.0.124 sent the instruction inside the prompt text, with your prompt between `<source>` tags.
+  Prompt history and transcripts written by them still hold that text, and the mod does not rewrite them.
+  - When you send such a message again, only the part between the `<source>` tags is sent, with a fresh instruction.
+  - The prompt row in the chat shows only that part, in the ctrl+o view too.
+    Any other row is drawn as it is.
+  - Both need the exact instruction of version 0.0.124.
 
 ## Triggers
 
@@ -139,7 +146,7 @@ The trigger (`+++` by default) at the start or the end of a prompt is what start
   - When only the trigger is removed, the white space next to it goes with it. Any other white space stays as you typed it.
 - A trigger or an off trigger on its own, and a prompt that starts with `/` or `!` (after the triggers) pass through with the trigger text in them.
 - The prompt enters as the prompt you typed, with the trigger removed and the off trigger kept. The mod does not drop it and does not submit it a second time.
-- A prompt with an image or another attachment is upgraded like any other. The mod changes only the text and passes the rest of the submission on, so the attachments go on with it.
+- A prompt with an image or another attachment is upgraded like any other. The mod passes the attachments on as they came.
 
 ## Usage log
 
@@ -168,12 +175,11 @@ An error in the mod passes the prompt on as you typed it, and a log row says why
 
 ## Limits
 
-- The chat row hides the instruction and the fixed lines only when the sent text starts with the instruction exactly and ends with the closed `<source>` part.
-  - A row whose instruction line was edited by hand, and a row of a message stored before the mod set an origin, show the whole text.
-  - Nothing in the chat shows the fixed lines for a row that is cut, so ctrl+o does not show what the model got either.
+- Nothing in the chat shows the instruction or the fixed lines, so ctrl+o does not show what the model got either.
 - The prompt type call sees only a short slice of the conversation (see Flow).
 - The mod cannot check what Claude writes. Whether the prompt Claude writes carries the `<hard rule>` sentences unchanged depends on the instruction.
-- The mod knows only the wording of the current instruction. A message that an earlier version sent shows its whole text in the chat row, and its old instruction lines stay in the `<source>` part when you send it again.
+- The mod knows only the wording of version 0.0.124 among the messages that hold the instruction in the prompt text.
+  A message from an older version, or one whose instruction line was edited by hand, shows its whole text in the chat row and is sent whole when you send it again.
 - A prompt waits up to 5 seconds for the prompt type call before it is sent.
 
 ## Source
@@ -181,7 +187,7 @@ An error in the mod passes the prompt on as you typed it, and a log row says why
 | File | Role |
 |---|---|
 | `hooks/upgrade.tsx` | The feature's hooks and `/prompt-upgrade` command. `register.tsx` calls `registerUpgrade(on)`. |
-| `hooks/upgrade-logic.ts` | Pure gate, wrapper and parsing logic. |
+| `hooks/upgrade-logic.ts` | Pure gate, instruction and parsing logic. |
 | `hooks/upgrade-prompts.ts` | The prompt type system prompt and call limits. |
 
 `session.start` has one hook for the whole module, so `register.tsx` registers the `/prompt-upgrade` command there.

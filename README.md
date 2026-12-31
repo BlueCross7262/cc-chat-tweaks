@@ -37,7 +37,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
 | `chat.session-rename` | `use-haiku-generated-name` | `false` | Option of `use`. Pass a name that a Haiku call makes from the turn, instead of letting `/rename` make one. |
 | `prompt.prompt-upgrade` | `use` | `true` | Send a prompt in any language with an instruction and answer rules added. |
 | `prompt.prompt-upgrade` | `skip-silent-trigger` | `true` | Option of `use`. When `true`, the trigger check is skipped and every prompt is upgraded; a prompt shorter than `min-length` gets no prompt type call and only the common rules in the `<hard rule>` block. When `false`, only a prompt with the trigger is upgraded. |
-| `prompt.prompt-upgrade` | `skip-hard-rule` | `false` | Option of `use`. When `true`, the message has no `<hard rule>` block and no prompt type call is made. |
+| `prompt.prompt-upgrade` | `skip-hard-rule` | `false` | Option of `use`. When `true`, the instruction has no `<hard rule>` block and no prompt type call is made. |
 | `prompt.prompt-upgrade` | `silent-triggers` | `["+++"]` | The trigger texts for the silent upgrade, as an array of strings. |
 | `prompt.prompt-upgrade` | `silent-off-triggers` | `["---"]` | The texts that turn the silent upgrade off for one prompt, as an array of strings. The prompt is sent as it is, with the text, without the spaces and new lines at its start and its end. A silent trigger in the same prompt is removed. `[]` turns this off. |
 | `prompt.prompt-upgrade` | `min-length` | `10` | Shortest prompt that gets the prompt type call and the type rules, in characters. A shorter prompt gets the common rules only. A character is a grapheme, the unit the character count label uses, and white space at both ends is left out. |
@@ -228,7 +228,7 @@ When a main turn ends, the session is renamed with the built-in `/rename`.
   The name ends with a verb in the `-하기` form, such as `밴드 턴 시간 수정하기`, and not with `세션`.
   The name is one phrase: only the first sentence of the reply is kept, and a name longer than 30 characters is cut at the last word that fits.
   A label in front of the name, such as `세션 제목:` or `Title:`, is removed.
-  When the prompt upgrade wrapped your prompt, Haiku reads the text you typed, not the wrapper.
+  Haiku reads the text you typed, not the instruction of the prompt upgrade.
   If that call fails or returns nothing, `/rename` gets no name.
 - The command is queued after the turn hook ends and runs when the session is idle.
 - The session is renamed at most once for each prompt you type.
@@ -245,12 +245,18 @@ When a main turn ends, the session is renamed with the built-in `/rename`.
 
 A prompt you type at the prompt box or send through Remote Control is sent at once. With the default `skip-silent-trigger` every prompt is upgraded, and one shorter than `min-length` gets the common rules only. With `false` only a prompt that starts or ends with the trigger `+++` is. A prompt that starts or ends with `---` is sent as it is.
 
-- A prompt waits for the prompt type call, up to 5 seconds. It is then sent as one message: an instruction that asks Claude to write a prompt from your text, print it and answer it, a statement that the instruction is not an approval to run anything, the common answer rules and the rules for its type between `<hard rule>` tags (the task list rules join them when `env.CLAUDE_CODE_ENABLE_TODO_TOOLS` is `"1"` in settings), and your prompt between `<source>` tags at the end. The mod builds the message in code, so the rules reach Claude as they are written.
-  - The chat row of the sent message shows your prompt alone. The instruction and the rules are not drawn, but Claude still gets them.
-  - With `skip-hard-rule` set to `true`, the prompt type call is skipped and the message holds the instruction and your prompt only, with no `<hard rule>` block.
+- A prompt waits for the prompt type call, up to 5 seconds.
+  It is then sent as you typed it, without the silent trigger.
+  - The mod attaches an instruction that asks Claude to write a prompt from your text, print it and answer it, and that says it is not an approval to run anything.
+  - The common answer rules and the rules for its type follow between `<hard rule>` tags.
+    The task list rules join them when `env.CLAUDE_CODE_ENABLE_TODO_TOOLS` is `"1"` in settings.
+  - The mod builds the instruction in code, so the rules reach Claude as they are written.
+  - The chat, the up arrow history and `/rewind` show your prompt alone.
+    Claude still gets the instruction and the rules.
+  - With `skip-hard-rule` set to `true`, the prompt type call is skipped and there is no `<hard rule>` block.
 - A prompt in any language is upgraded, with or without Korean characters.
 - Each upgraded prompt of at least `min-length` characters costs one prompt type call on your plan or API key. The default model is `haiku`. While `skip-hard-rule` is `true`, no prompt type call is made.
-- A prompt with an image or another attachment is upgraded like any other. Only its text changes, and the attachments go on with it.
+- A prompt with an image or another attachment is upgraded like any other, and the attachments go on with it.
 - Slash commands, shell commands that start with `!`, and prompts with an `@file` or `@agent` mention pass through unchanged. Pasted material counts toward the length, so a prompt that is only a paste is upgraded like any other.
 - `/prompt-upgrade status | threshold <n> | probe on|off|show|clear` shows and tunes the feature.
 
