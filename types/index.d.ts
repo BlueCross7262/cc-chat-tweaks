@@ -10,6 +10,7 @@ export type CallRecord = {
   removed: number | null
   start: number | null
   end: number | null
+  thought: number | null
 }
 
 export type FoldIndex = { runIds: string[]; openId: string | null }

@@ -320,6 +320,7 @@ const headerOf = (names: string[], over: Partial<Header> = {}): Header => ({
   added: 0,
   removed: 0,
   ms: null,
+  thought: null,
   ...over,
 })
 
@@ -426,6 +427,14 @@ test('the header shows the call time right after the count and omits it when the
   expect(headerText(headerOf(MANY, { ms: 1200, failed: 2 }))).toBe('Called 7 times in 1.2s Bash, Edit, Grep, Read')
 })
 
+test('the header shows the thinking time after the call time and omits it when there is none', () => {
+  expect(headerText(headerOf(MANY, { ms: 12400, thought: 5100 }))).toBe(
+    'Called 7 times in 12.4s, thought 5.1s Bash, Edit, Grep, Read …',
+  )
+  expect(headerText(headerOf(['Edit'], { count: 3, thought: 5100 }))).toBe('Called 3 times, thought 5.1s Edit')
+  expect(headerText(headerOf(['Edit'], { count: 1, ms: 840 }))).toBe('Called 1 time in 840ms Edit')
+})
+
 const closedRun = (...ids: string[]): FoldState =>
   feed([response(...ids.map(id => use(id))), resultFor(...ids), response(text('done'))])
 
@@ -436,6 +445,23 @@ test('the header time runs from the first call start to the last call end', () =
   )
 
   expect(viewOf(state, 'a').header?.ms).toBe(2400)
+})
+
+const thoughtOf = (state: FoldState, thoughts: Record<string, number>): number | null | undefined =>
+  viewOf(
+    Object.entries(thoughts).reduce((held, [id, thought]) => record(held, id, { thought }), state),
+    'a',
+  ).header?.thought
+
+test('the header adds up the thinking time of its calls, failed ones too', () => {
+  expect(thoughtOf(closedRun('a', 'b'), { a: 2000, b: 3100 })).toBe(5100)
+  expect(thoughtOf(closedRun('a', 'b'), { b: 3100 })).toBe(3100)
+  expect(thoughtOf(record(closedRun('a', 'b'), 'b', { isFailed: true }), { a: 2000, b: 3100 })).toBe(5100)
+})
+
+test('the header has no thinking time when none was measured or while a call is pending', () => {
+  expect(thoughtOf(closedRun('a', 'b'), {})).toBeNull()
+  expect(thoughtOf(feed([response(use('a'), use('b')), resultFor('a')]), { a: 2000, b: 3100 })).toBeNull()
 })
 
 test('calls that ran at the same time count once, and a gap between calls counts', () => {

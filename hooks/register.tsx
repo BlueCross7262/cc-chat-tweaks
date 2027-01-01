@@ -353,7 +353,7 @@ const withHeader = (
 
   return (
     <Box
-      key={`run-box-${stamp}-${header.added}-${header.removed}-${header.failed}-${header.ms ?? 'none'}`}
+      key={`run-box-${stamp}-${header.added}-${header.removed}-${header.failed}-${header.ms ?? 'none'}-${header.thought ?? 'none'}`}
       flexDirection="column"
       marginTop={1}
     >

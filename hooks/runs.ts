@@ -17,6 +17,7 @@ export const EMPTY_CALL: CallRecord = {
   removed: null,
   start: null,
   end: null,
+  thought: null,
 }
 
 export type CallRecords = Record<string, Partial<CallRecord>>
@@ -123,6 +124,7 @@ export type Header = {
   added: number
   removed: number
   ms: number | null
+  thought: number | null
 }
 
 export type RowView = {
@@ -325,6 +327,7 @@ export const viewOf = (run: Run | undefined, records: CallRecords, id: string): 
   const succeeded = found.filter(record => !record.isFailed)
   const isPending = isPendingRun(run, records)
   const spans = found.flatMap(({ start, end }) => (start === null || end === null ? [] : [{ start, end }]))
+  const thoughts = found.flatMap(({ thought }) => (thought === null ? [] : [thought]))
   const hasOwed = succeeded.some(record => record.start === null || record.end === null)
 
   return {
@@ -339,6 +342,7 @@ export const viewOf = (run: Run | undefined, records: CallRecords, id: string): 
       ms: isPending || hasOwed || spans.length === 0
         ? null
         : Math.max(...spans.map(span => span.end)) - Math.min(...spans.map(span => span.start)),
+      thought: isPending || thoughts.length === 0 ? null : thoughts.reduce((sum, ms) => sum + ms, 0),
     },
     showRow: false,
   }
@@ -388,8 +392,9 @@ export const headerText = (header: Header): string => {
   const hasTail = header.failed > 0 || hasChanges(header)
 
   const spent = header.ms === null ? '' : ` in ${formatMs(header.ms)}`
+  const thought = header.thought === null ? '' : `, thought ${formatMs(header.thought)}`
 
-  return `${header.isPending ? 'Calling' : 'Called'} ${header.count} ${header.count === 1 ? 'time' : 'times'}${spent} ${namesOf(header.calls, hasTail)}`
+  return `${header.isPending ? 'Calling' : 'Called'} ${header.count} ${header.count === 1 ? 'time' : 'times'}${spent}${thought} ${namesOf(header.calls, hasTail)}`
 }
 
 export type Untimed = {
