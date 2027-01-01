@@ -11,6 +11,7 @@ import {
   measureStep,
   modelText,
   orderOf,
+  rowsOf,
   secondsLeft,
   speedOf,
   speedSumOf,
@@ -147,15 +148,18 @@ test('a turn stays open while the main turn works or an agent is not done', () =
   expect(isTurnOpen(false, [])).toBe(false)
 })
 
-test('elapsed time runs from the prompt to the end of the turn as mm:ss', () => {
-  expect(elapsedText(null, null, 5000)).toBe('--:--')
-  expect(elapsedText(undefined as unknown as null, undefined as unknown as null, 5000)).toBe('--:--')
-  expect(elapsedText(1000, null, Number.NaN)).toBe('--:--')
-  expect(elapsedText(1000, null, 1999)).toBe('00:00')
-  expect(elapsedText(1000, null, 126_000)).toBe('02:05')
-  expect(elapsedText(1000, 61_000, 999_000)).toBe('01:00')
-  expect(elapsedText(0, null, 75 * 60_000 + 3000)).toBe('75:03')
-  expect(elapsedText(5000, null, 1000)).toBe('00:00')
+test('elapsed time runs from the prompt to the end of the turn as hh:mm:ss', () => {
+  expect(elapsedText(null, null, 5000)).toBe('--:--:--')
+  expect(elapsedText(undefined as unknown as null, undefined as unknown as null, 5000)).toBe('--:--:--')
+  expect(elapsedText(1000, null, Number.NaN)).toBe('--:--:--')
+  expect(elapsedText(1000, null, 1999)).toBe('00:00:00')
+  expect(elapsedText(1000, null, 126_000)).toBe('00:02:05')
+  expect(elapsedText(1000, 61_000, 999_000)).toBe('00:01:00')
+  expect(elapsedText(0, null, 3_599_000)).toBe('00:59:59')
+  expect(elapsedText(0, null, 3_600_000)).toBe('01:00:00')
+  expect(elapsedText(0, null, 75 * 60_000 + 3000)).toBe('01:15:03')
+  expect(elapsedText(0, null, 100 * 3_600_000)).toBe('100:00:00')
+  expect(elapsedText(5000, null, 1000)).toBe('00:00:00')
 })
 
 test('context percent turns yellow from 50 and orange from 80', () => {
@@ -190,6 +194,34 @@ test('the layout makes the icons smaller under 52 cells and the gap stays 0', ()
   expect(layoutOf(78)).toEqual({ icon: 22, gap: 0 })
   expect(layoutOf(52)).toEqual({ icon: 22, gap: 0 })
   expect(layoutOf(51)).toEqual({ icon: 18, gap: 0 })
+})
+
+const ROW_TEXTS: Record<BandItem, string[]> = {
+  model: ['Opus 5.6 (high)'],
+  turns: ['Turn', '12/34'],
+  elapsed: ['00:02:05'],
+  speed: ['84 t/s', '|', '79 t/s'],
+  'turn-cost': ['$0.31'],
+  'session-cost': ['$4.20'],
+  context: ['42%'],
+  cache: ['07:12'],
+}
+
+const LINE = 'Opus 5.6 (high) | Turn 12/34 | 00:02:05 | 84 t/s | 79 t/s | $0.31 | $4.20 | 42% | 07:12'
+
+test('the band is one row while the whole line and its padding fit, and two rows from one cell less', () => {
+  const fits = LINE.length + 2
+
+  expect(rowsOf(DEFAULT, ROW_TEXTS, fits, false)).toEqual([DEFAULT])
+  expect(rowsOf(DEFAULT, ROW_TEXTS, fits - 1, false)).toEqual([DEFAULT.slice(0, 7), ['cache']])
+  expect(rowsOf(DEFAULT, ROW_TEXTS, fits + 2, true)).toEqual([DEFAULT])
+  expect(rowsOf(DEFAULT, ROW_TEXTS, fits + 1, true)).toEqual([DEFAULT.slice(0, 7), ['cache']])
+})
+
+test('the first row takes as many items as fit, at least one, and there are never more than two rows', () => {
+  expect(rowsOf(DEFAULT, ROW_TEXTS, 50, false)).toEqual([DEFAULT.slice(0, 3), DEFAULT.slice(3)])
+  expect(rowsOf(DEFAULT, ROW_TEXTS, 5, false)).toEqual([['model'], DEFAULT.slice(1)])
+  expect(rowsOf(['model'], ROW_TEXTS, 5, false)).toEqual([['model']])
 })
 
 test('money is two decimals and a dash when absent', () => {

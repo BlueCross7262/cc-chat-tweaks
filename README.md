@@ -24,7 +24,7 @@ Tool folding, the Edit/Write summary, the answer colours, the session band, the 
 | `chat.band` | `use-model` | `true` | Option of `use`. Show the model and effort of the last request, as `Opus 5.6 (high)`. |
 | `chat.band` | `use-turns` | `true` | Option of `use`. Show the number of prompts you sent at the input or through Remote Control. |
 | `chat.band` | `use-turns-total` | `true` | Option of `use-turns`. Show the turn count of the session after the number of prompts, as `12/34`. |
-| `chat.band` | `use-elapsed` | `true` | Option of `use`. Show the time since your last prompt, as `mm:ss`. |
+| `chat.band` | `use-elapsed` | `true` | Option of `use`. Show the time since your last prompt, as `hh:mm:ss`. |
 | `chat.band` | `use-speed` | `true` | Option of `use`. Show the output speed of the current or last turn. |
 | `chat.band` | `use-speed-average` | `true` | Option of `use-speed`. Show the average speed of the session after the speed of the turn, as `125 t/s | 98 t/s`. |
 | `chat.band` | `use-turn-cost` | `true` | Option of `use`. Show the cost since your last prompt. |
@@ -176,20 +176,22 @@ The row the engine draws after you answer an `AskUserQuestion` dialog is drawn a
 One band above the prompt shows the session at a glance:
 
 ```
- Opus 5.6 (high) | Turn 12/34 | 02:05 | 84 t/s | 79 t/s | $0.31 | $4.20 | 42% | 37:12
+ Opus 5.6 (high) | Turn 12/34 | 00:02:05 | 84 t/s | 79 t/s | $0.31 | $4.20 | 42% | 07:12
 ```
 
 - `Opus 5.6 (high)` is the model and effort of the last request of the main conversation, in cyan. Subagent requests are left out. A change of model or effort shows from the next request on. A model without effort has no brackets, and a model id the plugin does not know is shown as it is. It shows `—` until the first request after the plugin loaded, so also right after `/reload-plugins` or a resume.
 - `Turn 12` is the number of prompts you sent at the input or through Remote Control in this session. Notifications, scheduled prompts and prompts of other sessions or plugins do not count. The count is kept in the plugin store under the session id, so after `/reload-plugins` or a resume of the same session your next prompt goes on from the last number. It shows `—` until that prompt. The store keeps the counts of the newest 200 sessions. A session that gets a new id starts at 1. `Turn` and the number are yellow while a turn runs or a subagent of the session is not done, and go back to their usual look after that.
 - `/34` is the turn count of the session as Claude Code gives it through `$.session.turns()`. It is read each time the band is drawn and is not stored. It is not shown while the number of prompts shows `—`, or when `use-turns-total` or `use-turns` is off.
-- The time after the turn number runs from your last prompt, as `mm:ss`. It counts each second while a turn works and stops at the end of the last turn that followed the prompt, notifications included. It shows `--:--` until your first prompt after the plugin loaded.
+- The time after the turn number runs from your last prompt, as `hh:mm:ss`. It counts each second while a turn works and stops at the end of the last turn that followed the prompt, notifications included. It shows `--:--:--` until your first prompt after the plugin loaded.
 - The first speed is output tokens per second over the current turn. Each model request is timed from its first text, thinking or tool chunk to its end, less the time of tools the API ran itself (the advisor is one). The requests of a turn are added up. Subagent requests are left out. The value of the last turn stays until the new turn has at least 20 tokens over half a second.
 - `79 t/s` is the average speed of the session: the output tokens of all its main turns divided by their output time, so a long turn weighs more than a short one. A request faster than 1000 t/s is left out. The sums are kept in the plugin store under the session id, so the average goes on after `/reload-plugins` or a resume of the same session. The store keeps the sums of the newest 200 sessions, and a session that gets a new id starts over. A turn that ran while the band was off, or before this version, is not in it. It is not shown while the speed shows `—`, or when `use-speed-average` or `use-speed` is off.
 - The first cost is what the session spent since your last prompt, the second the session. It takes in every turn, subagent and notification that followed that prompt, and the prompt upgrade of that prompt. A prompt whose start cost could not be read shows `—`. The first cost is green, turns yellow at 50% of the session cost, orange at 100% and red at 200%.
 - The percentage is the context window fill. It turns orange at 50% and red at 80%.
 - The countdown is the time left on the 1-hour prompt cache since the last answer. The band gets an amber frame 20 minutes before it expires and a red one at 10, and the hourglass and the time take that colour. It shows `…` while a turn runs, `expired` at zero and `--:--` before the first answer.
 - A value the session does not have yet shows `—`.
-- Under 52 cells the icons get smaller. A row that is still too wide is cut at the right, so the last items in `order` go first.
+- In the terminal the band is one row while all its items fit. When they do not, it goes to two rows: the first takes as many items as fit, the second the rest. Claude Code keeps five columns at the right for its `[-]` mark, and the band uses two for its padding and two more for the frame of the cache countdown. So the line above, 87 cells without its leading space, is one row from a 96-column window with the frame.
+- An item that does not fit in the second row either is cut at the right, so the last items in `order` go first.
+- Outside the terminal the band stays one row. Under 52 cells its icons get smaller.
 - Each item has its own `use-*` switch, and `order` sets their order. The band is not drawn while a survey holds it, before your first prompt, or when every item is off.
 - After you change a switch, run `/reload-plugins`.
 
@@ -295,7 +297,7 @@ The sources are TypeScript loaded as is, with no build step.
 | `hooks/char-count.tsx` | The character count hooks and `recount`, which the prompt upgrade calls after it fills the box and after a prompt is sent. |
 | `hooks/answer-colors.tsx` | `drawAnswer` and `drawDeclined`, which draw the answer row and the declined row in their colours. `register.tsx` calls them from its `ToolResult` and `ToolUse` hooks. |
 | `hooks/band.tsx` | The session band: its `turn.step` and `AbovePrompt` hooks, `startBandTick`, `completeBand`, and `startPrompt`, which the `prompt.submit` hook in `hooks/upgrade.tsx` calls first. |
-| `hooks/band-logic.ts` | Pure band logic: item order, model name, step timing and speed, cache countdown text and warning colour, layout by width. |
+| `hooks/band-logic.ts` | Pure band logic: item order, model name, step timing and speed, cache countdown text and warning colour, rows and icon size by width. |
 | `hooks/turn-log.tsx` | The turn log: `logTurn`, which the `turn.complete` hook in `hooks/register.tsx` calls, finds the log folder and adds the line with the prompt key that the hook read before its first wait. `noteUserTurn`, which the `turn.start` hook calls, keeps that key. `turnLogReport` answers `/turn-log`. |
 | `hooks/session-rename.ts` | The session rename: `renameSession`, which the `turn.complete` hook in `hooks/register.tsx` calls, queues `/rename`. `noteTurnStart` keeps the last main prompt for the summary. |
 | `hooks/turn-log-logic.ts` | Pure turn log logic: `.git` file and `commondir` reading, the file path, Korea time, the cost since the last line, the record, the `/turn-log` table with one row per prompt. |

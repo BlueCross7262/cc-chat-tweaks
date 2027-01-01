@@ -16,7 +16,9 @@ import {
   modelText,
   orderOf,
   promptCountOf,
+  rowsOf,
   secondsLeft,
+  SEPARATOR,
   speedOf,
   speedSumOf,
   speedText,
@@ -348,58 +350,68 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
     const icon = (source: string, alt: string) =>
       Svg ? <Svg source={source} alt={alt} width={layout.icon} height={layout.icon} /> : null
 
+    const texts: Record<BandItem, string[]> = {
+      model: [state.model === null ? '—' : modelText(state.model.id, state.model.effort)],
+      turns: ['Turn', turns],
+      elapsed: [elapsedText(state.promptAt, state.doneAt, now)],
+      speed: [speedText(state.speed), ...(state.speed === null || averageSpeed === null ? [] : ['|', speedText(averageSpeed)])],
+      'turn-cost': [usd(state.turnCost)],
+      'session-cost': [usd(state.total)],
+      context: [state.context === null ? '—' : `${state.context}%`],
+      cache: [cacheText(seconds)],
+    }
+    const rows = e.surface === 'terminal' ? rowsOf(items, texts, e.props.bodyColumns, warn !== null) : [items]
+
     const cell = (item: BandItem): RenderElement[] => {
       switch (item) {
         case 'model':
-          return parts(<Text color={MODEL}>{state.model === null ? '—' : modelText(state.model.id, state.model.effort)}</Text>)
+          return parts(<Text color={MODEL}>{texts.model}</Text>)
         case 'turns':
           return parts(
-            <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>Turn</Text>,
+            <Text {...(turnTint ? { color: turnTint } : { dimColor: true })}>{texts.turns[0]}</Text>,
             <Text bold {...(turnTint ? { color: turnTint } : {})}>
-              {turns}
+              {texts.turns[1]}
             </Text>,
           )
         case 'elapsed':
           return parts(
             icon(ELAPSED_ICON, 'elapsed'),
-            <Text bold>{elapsedText(state.promptAt, state.doneAt, now)}</Text>,
+            <Text bold>{texts.elapsed}</Text>,
           )
         case 'speed':
           return parts(
             icon(SPEED_ICON, 'speed'),
-            <Text bold wrap="truncate-end">
-              {speedText(state.speed)}
-            </Text>,
-            ...(state.speed === null || averageSpeed === null
-              ? []
-              : [
-                  <Text dimColor>|</Text>,
-                  <Text bold wrap="truncate-end">
-                    {speedText(averageSpeed)}
-                  </Text>,
-                ]),
+            ...texts.speed.map(text =>
+              text === '|' ? (
+                <Text dimColor>|</Text>
+              ) : (
+                <Text bold wrap="truncate-end">
+                  {text}
+                </Text>
+              ),
+            ),
           )
         case 'turn-cost':
           return parts(
             icon(moneyIcon(turnCostTint), 'turn cost'),
             <Text bold color={turnCostTint}>
-              {usd(state.turnCost)}
+              {texts['turn-cost']}
             </Text>,
           )
         case 'session-cost':
-          return parts(icon(moneyIcon(MUTED), 'session cost'), <Text bold>{usd(state.total)}</Text>)
+          return parts(icon(moneyIcon(MUTED), 'session cost'), <Text bold>{texts['session-cost']}</Text>)
         case 'context':
           return parts(
             state.context === null ? null : icon(contextIcon(state.context), 'context'),
             <Text bold {...(contextWarn ? { color: contextWarn } : {})}>
-              {state.context === null ? '—' : `${state.context}%`}
+              {texts.context}
             </Text>,
           )
         case 'cache':
           return parts(
             icon(cacheIcon(warn ?? CACHE), 'cache'),
             <Text bold {...(warn ? { color: warn } : {})}>
-              {cacheText(seconds)}
+              {texts.cache}
             </Text>,
           )
       }
@@ -409,26 +421,27 @@ export const registerBand = (on: Parameters<Register>[0]): void => {
 
     const mine = (
       <Box
-        flexDirection="row"
-        alignItems="center"
-        columnGap={layout.gap}
-        flexWrap="nowrap"
+        flexDirection="column"
         overflow="hidden"
         paddingX={1}
         {...(warn ? { borderStyle: 'round', borderColor: warn } : {})}
       >
-        {items.flatMap((item, at) => [
-          ...(at === 0
-            ? []
-            : [
-                <Text key={`${item}-sep`} dimColor>
-                  {' | '}
-                </Text>,
-              ]),
-          <Box key={item} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-            {cell(item)}
-          </Box>,
-        ])}
+        {rows.map(row => (
+          <Box key={row[0]} flexDirection="row" alignItems="center" columnGap={layout.gap} flexWrap="nowrap" overflow="hidden">
+            {row.flatMap((item, at) => [
+              ...(at === 0
+                ? []
+                : [
+                    <Box key={`${item}-sep`} flexShrink={0}>
+                      <Text dimColor>{SEPARATOR}</Text>
+                    </Box>,
+                  ]),
+              <Box key={item} flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+                {cell(item)}
+              </Box>,
+            ])}
+          </Box>
+        ))}
       </Box>
     )
 

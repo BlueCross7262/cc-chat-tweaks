@@ -156,7 +156,7 @@ const complete = ($: Engine, turnId: string, agentId?: string) =>
     ...(agentId === undefined ? {} : { agentId }),
   })
 
-type Drawn = { texts: string[]; line: string; bordered: { props: Record<string, unknown> }[]; colored: { text: string; color: unknown }[] }
+type Drawn = { texts: string[]; rows: string[]; line: string; bordered: { props: Record<string, unknown> }[]; colored: { text: string; color: unknown }[] }
 
 const draw = async ($: Engine, props: Record<string, unknown> = {}): Promise<Drawn> => {
   const ui = await $.ui.mount({
@@ -172,6 +172,7 @@ const draw = async ($: Engine, props: Record<string, unknown> = {}): Promise<Dra
 
   return {
     texts: texts.map(item => item.text),
+    rows: boxes.filter(item => item.props.flexWrap === 'nowrap').map(item => item.text),
     line: texts.map(item => item.text).join(' '),
     bordered: boxes.filter(item => item.props.borderColor !== undefined),
     colored: texts.map(item => ({ text: item.text, color: item.props.color })),
@@ -203,13 +204,13 @@ const firstTurn = async ($: Engine, w: World) => {
 test('the elapsed time runs from the prompt while the turn works and stops at its end', async ($, on) => {
   const w = world($, on)
 
-  expect((await draw($, { isWorking: true })).texts).toContain('--:--')
+  expect((await draw($, { isWorking: true })).texts).toContain('--:--:--')
 
   await prompt($)
   const s = stream($, 't1')
   await w.clock.advance(65_000)
 
-  expect((await draw($, { isWorking: true })).texts).toContain('01:05')
+  expect((await draw($, { isWorking: true })).texts).toContain('00:01:05')
 
   await s.next()
   await w.clock.advance(60_000)
@@ -218,12 +219,12 @@ test('the elapsed time runs from the prompt while the turn works and stops at it
   await complete($, 't1')
   await w.clock.advance(30_000)
 
-  expect((await draw($)).texts).toContain('02:05')
+  expect((await draw($)).texts).toContain('00:02:05')
 
   await prompt($)
   await w.clock.advance(3000)
 
-  expect((await draw($, { isWorking: true })).texts).toContain('00:03')
+  expect((await draw($, { isWorking: true })).texts).toContain('00:00:03')
 })
 
 test('after one turn the band shows turns, speed, turn cost, session cost, context and cache in the default order', async ($, on) => {
@@ -435,7 +436,7 @@ test('the cache shows only in the last 10 minutes, and its frame is red with the
   const hidden = await draw($)
 
   expect(hidden.bordered).toEqual([])
-  expect(hidden.texts.filter(text => /^\d\d:\d\d$/.test(text))).toEqual(['00:04'])
+  expect(hidden.texts.filter(text => /^[\d:]+$/.test(text))).toEqual(['00:00:04'])
 
   await w.clock.advance(10 * MIN)
   const red = await draw($)
@@ -491,6 +492,61 @@ test('a narrow band keeps the long turn and speed text', async ($, on) => {
   expect(narrow.line).toContain('Turn 1')
   expect(narrow.line).toContain('125 t/s | 125 t/s')
   expect(narrow.texts).not.toContain('#1')
+})
+
+test('the terminal band goes to two rows when the line does not fit, with no separator at the break', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  const line = 'm | Turn 1/3 | 00:00:04 | 125 t/s | 125 t/s | $0.25 | $1.25 | 42%'
+  const flat = (rows: string[]) => rows.map(row => row.replace(/\s/g, ''))
+
+  expect(flat((await draw($, { bodyColumns: line.length + 2 })).rows)).toEqual(flat([line]))
+  expect(flat((await draw($, { bodyColumns: line.length + 1 })).rows)).toEqual(
+    flat(['m | Turn 1/3 | 00:00:04 | 125 t/s | 125 t/s | $0.25 | $1.25', '42%']),
+  )
+})
+
+test('the separators never shrink, so a narrow row is cut instead of run together', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  const ui = await $.ui.mount({
+    plugin: PLUGIN,
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    requestId: 'band',
+    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 20 } as never,
+  })
+  const separators = (await ui.findAll({ type: 'Box' })).filter(item => item.text === ' | ')
+  await ui.unmount()
+
+  expect(separators).toHaveLength(5)
+  expect(separators.every(item => item.props.flexShrink === 0)).toBe(true)
+})
+
+test('the frame of the cache warning takes two cells of the row', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  await w.clock.advance(51 * MIN)
+  const line = 'm | Turn 1/3 | 00:00:04 | 125 t/s | 125 t/s | $0.25 | $1.25 | 42% | 09:00'
+
+  expect((await draw($, { bodyColumns: line.length + 4 })).rows).toHaveLength(1)
+  expect((await draw($, { bodyColumns: line.length + 3 })).rows).toHaveLength(2)
+})
+
+test('a surface other than the terminal keeps one row at any width', async ($, on) => {
+  const w = world($, on)
+  await firstTurn($, w)
+  const ui = await $.ui.mount({
+    plugin: PLUGIN,
+    surface: 'desktop',
+    component: 'AbovePrompt',
+    requestId: 'band',
+    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 30 } as never,
+  })
+  const rows = (await ui.findAll({ type: 'Box' })).filter(item => item.props.flexWrap === 'nowrap')
+  await ui.unmount()
+
+  expect(rows).toHaveLength(1)
 })
 
 test('a dim | with one space on each side sits between items and not at either end', async ($, on) => {
@@ -755,7 +811,7 @@ test('an order with the model puts it there', async ($, on) => {
   const w = world($, on, { band: { order: ['turns', 'model'] } })
   await step($, w, { turnId: 't1', wait: 1000, content: 1000, request: OPUS })
 
-  expect(inOrder((await bandTexts($)).join(' '), ['Turn', 'Opus 5.6 (high)', '--:--'])).toBe(true)
+  expect(inOrder((await bandTexts($)).join(' '), ['Turn', 'Opus 5.6 (high)', '--:--:--'])).toBe(true)
 })
 
 test('an order without the model keeps the model first', async ($, on) => {
