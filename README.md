@@ -114,7 +114,7 @@ Consecutive tool calls with no assistant message between them fold into one line
 
 ```
 ● Calling 5 times Edit, Read, replace_content … +9 -3
-● Called 7 times in 3.4s Bash, Edit, Grep, Read … +13 -5
+● Called 7 times in 12.4s, thought 5.1s Bash, Edit, Grep, Read … +13 -5
 ● Calling 9 times Edit, Read, 1 failed … +9 -3
 ● Called 8 times Bash, Edit, Grep, Read, 1 failed … +2 -1
 ● Called 7 times Edit, Read, replace_content, 2 failed … +13 -5
@@ -127,7 +127,12 @@ Consecutive tool calls with no assistant message between them fold into one line
 - The order after the names is `N failed`, then `…`, then `+N -M`.
 - `N failed` is set off from the names by a comma. A cut list and a list of exactly 4 names look the same in front of `N failed`.
 - A `…` is set off by a space, never by a comma. It sits in front of the `+N -M` total whenever the line has one. A cut name list with nothing after it ends with ` …`, as in the last line above. A cut name list followed by `N failed` and no total shows no `…`.
-- `in 3.4s` after the count is the time from the start of the first call to the end of the last call in the line. The end of a call is the moment the mod sees it finish. Its start is that moment minus the run time the engine reports for the call, so the time of a permission prompt is not in it. Calls that run at the same time count once. A gap between two calls, such as the model writing the next call, is in the time. The time is left out while the line says `Calling`, and when any call has no reported time.
+- `in 12.4s` after the count is the time from the start of the first call to the end of the last call in the line. The end of a call is the moment the mod sees it finish. Its start is that moment minus the run time the engine reports for the call, so the time of a permission prompt is not in it. Calls that run at the same time count once. A gap between two calls, such as the model writing the next call, is in the time. The time is left out while the line says `Calling`, and when any call has no reported time.
+- `thought 5.1s` is the time the model spent thinking before the calls in the line, added up over its responses. Thinking that comes before a call in the same response counts for that call, also when the call failed.
+  - The time runs from the moment the first piece of the thinking arrives to the first piece of anything else. Thinking before that first piece is not in it, so a short thought can show as a few milliseconds.
+  - It is left out while the line says `Calling`, and when no thinking was measured for the calls in the line.
+  - The thinking of a response without a tool call, of a subagent, and before a call that does not fold is not shown.
+  - `in 12.4s` is not changed by it. The thinking between two calls is in both times, and the thinking before the first call is only in `thought`.
 - `Calling` with a blinking blue `●` while a call has no result yet. `Called` with a green `●` once every call has finished. The colours follow your theme.
 - The `+N -M` total counts the lines changed by `Edit`, `Write` and Serena's `replace_content`, `insert_after_symbol`, `insert_before_symbol` and `replace_symbol_body`. `Edit` and `Write` read the exact diff. The Serena figures come from the call arguments and are approximate: `replace_symbol_body` counts added lines only.
 - Every run folds, even a single call: `● Called 1 time Edit … +3 -1`. A failed call folds in too: its row and error text are hidden, and the header adds an orange `N failed` count.
@@ -136,7 +141,7 @@ Consecutive tool calls with no assistant message between them fold into one line
 - The calls of a resumed session fold the same way, whether `claude --resume` started the session or `/resume` switched to it in a running one.
   - The runs are built again from the transcript, and a prompt or a text from the model ends a run as it did live.
   - Every user row without a tool result counts as a prompt. A notice that came in during a turn, such as a task notification, ends the run there, so the resumed line can be split where the live line was not.
-  - The `+N -M` total comes from the stored call results. The time after the count is left out, because the transcript has no call times.
+  - The `+N -M` total comes from the stored call results. The call time and the thinking time after the count are left out, because the transcript has neither.
   - Only the newest 4096 entries of the transcript are read. A call older than that is not folded.
 - The notice of a background task that completed leaves out the name or command of the task, as in `Background command completed (exit code 0)`. A notice of a task that failed or was stopped keeps its full text. The full transcript (`ctrl+o`) shows every notice in full, and the text the model gets does not change.
 - The tools in `unfolded-tools` are never folded. The default is `AskUserQuestion`, `Skill` and `Agent`. Each keeps its own row and ends the run before it.

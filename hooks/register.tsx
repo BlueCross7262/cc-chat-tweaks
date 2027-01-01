@@ -176,6 +176,38 @@ export const register: Register = on => {
     return outcome
   })
 
+  on('turn.step', {}, async function* ($, e, next) {
+    if (e.agentId !== undefined) return yield* next(e)
+
+    let startedAt: number | null = null
+    let thought: number | null = null
+    const stream = next(e)
+
+    for await (const chunk of stream) {
+      try {
+        if (chunk.kind === 'thinking') {
+          startedAt ??= await $.clock.now()
+        } else if (startedAt !== null) {
+          const from = startedAt
+
+          startedAt = null
+          thought = (thought ?? 0) + Math.max(0, (await $.clock.now()) - from)
+        }
+
+        if (chunk.kind === 'tool' && thought !== null) {
+          const spent = thought
+
+          thought = null
+          await recordCall($, chunk.id, { thought: spent })
+        }
+      } catch {}
+
+      yield chunk
+    }
+
+    return await stream.result
+  })
+
   on('classic.PostToolUse', async ($, e, next) => {
     await recordDuration($, e)
 
