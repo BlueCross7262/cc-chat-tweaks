@@ -87,7 +87,7 @@ export const cacheText = (seconds: number | null): string => {
 export const cacheVisible = (seconds: number | null, isWorking: boolean): boolean =>
   !isWorking && seconds !== null && seconds <= CACHE_SHOW_S
 
-export const NO_ELAPSED = '--:--:--'
+const NO_ELAPSED = '--:--:--'
 
 export const elapsedText = (promptAt: number | null, doneAt: number | null, now: number): string => {
   const seconds = promptAt === null ? Number.NaN : Math.max(0, Math.floor(((doneAt ?? now) - promptAt) / 1000))
@@ -147,8 +147,6 @@ export const SEPARATOR = ' | '
 const PADDING = 2
 const FRAME = 2
 
-const widthOf = (texts: readonly string[]): number => texts.reduce((total, text) => total + text.length, 0) + Math.max(0, texts.length - 1)
-
 export const rowsOf = (
   items: readonly BandItem[],
   texts: Record<BandItem, readonly string[]>,
@@ -156,7 +154,8 @@ export const rowsOf = (
   hasFrame: boolean,
 ): BandItem[][] => {
   const room = columns - PADDING - (hasFrame ? FRAME : 0)
-  const ends = items.map((_, at) => items.slice(0, at + 1).reduce((total, item) => total + widthOf(texts[item]), at * SEPARATOR.length))
+  const lines = items.map(item => texts[item].join(' '))
+  const ends = lines.map((_, at) => lines.slice(0, at + 1).join(SEPARATOR).length)
   const cut = Math.max(1, ends.filter(end => end <= room).length)
 
   return [items.slice(0, cut), items.slice(cut)].filter(row => row.length > 0)

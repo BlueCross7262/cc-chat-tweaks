@@ -156,12 +156,19 @@ const complete = ($: Engine, turnId: string, agentId?: string) =>
     ...(agentId === undefined ? {} : { agentId }),
   })
 
-type Drawn = { texts: string[]; rows: string[]; line: string; bordered: { props: Record<string, unknown> }[]; colored: { text: string; color: unknown }[] }
+type Drawn = {
+  texts: string[]
+  boxes: { text: string; props: Record<string, unknown> }[]
+  rows: string[]
+  line: string
+  bordered: { props: Record<string, unknown> }[]
+  colored: { text: string; color: unknown }[]
+}
 
-const draw = async ($: Engine, props: Record<string, unknown> = {}): Promise<Drawn> => {
+const draw = async ($: Engine, props: Record<string, unknown> = {}, surface: 'terminal' | 'desktop' = 'terminal'): Promise<Drawn> => {
   const ui = await $.ui.mount({
     plugin: PLUGIN,
-    surface: 'terminal',
+    surface,
     component: 'AbovePrompt',
     requestId: 'band',
     props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 90, ...props } as never,
@@ -172,6 +179,7 @@ const draw = async ($: Engine, props: Record<string, unknown> = {}): Promise<Dra
 
   return {
     texts: texts.map(item => item.text),
+    boxes,
     rows: boxes.filter(item => item.props.flexWrap === 'nowrap').map(item => item.text),
     line: texts.map(item => item.text).join(' '),
     bordered: boxes.filter(item => item.props.borderColor !== undefined),
@@ -509,15 +517,7 @@ test('the terminal band goes to two rows when the line does not fit, with no sep
 test('the separators never shrink, so a narrow row is cut instead of run together', async ($, on) => {
   const w = world($, on)
   await firstTurn($, w)
-  const ui = await $.ui.mount({
-    plugin: PLUGIN,
-    surface: 'terminal',
-    component: 'AbovePrompt',
-    requestId: 'band',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 20 } as never,
-  })
-  const separators = (await ui.findAll({ type: 'Box' })).filter(item => item.text === ' | ')
-  await ui.unmount()
+  const separators = (await draw($, { bodyColumns: 20 })).boxes.filter(item => item.text === ' | ')
 
   expect(separators).toHaveLength(5)
   expect(separators.every(item => item.props.flexShrink === 0)).toBe(true)
@@ -536,17 +536,8 @@ test('the frame of the cache warning takes two cells of the row', async ($, on) 
 test('a surface other than the terminal keeps one row at any width', async ($, on) => {
   const w = world($, on)
   await firstTurn($, w)
-  const ui = await $.ui.mount({
-    plugin: PLUGIN,
-    surface: 'desktop',
-    component: 'AbovePrompt',
-    requestId: 'band',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 30 } as never,
-  })
-  const rows = (await ui.findAll({ type: 'Box' })).filter(item => item.props.flexWrap === 'nowrap')
-  await ui.unmount()
 
-  expect(rows).toHaveLength(1)
+  expect((await draw($, { bodyColumns: 30 }, 'desktop')).rows).toHaveLength(1)
 })
 
 test('a dim | with one space on each side sits between items and not at either end', async ($, on) => {
