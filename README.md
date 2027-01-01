@@ -138,7 +138,7 @@ Consecutive tool calls with no assistant message between them fold into one line
   - Every user row without a tool result counts as a prompt. A notice that came in during a turn, such as a task notification, ends the run there, so the resumed line can be split where the live line was not.
   - The `+N -M` total comes from the stored call results. The time after the count is left out, because the transcript has no call times.
   - Only the newest 4096 entries of the transcript are read. A call older than that is not folded.
-- The notice of a background task that completed is cut to one line: a name or command longer than 40 characters ends with `...`, as in `Background command "Set-Location D:\Project\StockPulse power..." completed (exit code 0)`. A notice of a task that failed or was stopped keeps its full text. The full transcript (`ctrl+o`) shows every notice in full, and the text the model gets does not change.
+- The notice of a background task that completed leaves out the name or command of the task, as in `Background command completed (exit code 0)`. A notice of a task that failed or was stopped keeps its full text. The full transcript (`ctrl+o`) shows every notice in full, and the text the model gets does not change.
 - The tools in `unfolded-tools` are never folded. The default is `AskUserQuestion`, `Skill` and `Agent`. Each keeps its own row and ends the run before it.
   - The names are the exact tool names, with the same letter case, such as `Bash` or `mcp__serena__find_symbol`. A name that matches no tool does nothing.
   - Each entry is 1 to 100 characters after trimming. A blank or non-text entry is dropped, a repeated entry counts once, and only the first 50 entries are used.

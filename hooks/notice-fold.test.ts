@@ -6,7 +6,7 @@ import { foldNotice } from './runs'
 const PLUGIN = 'cc-chat-tweaks'
 const COMMAND = 'Set-Location D:\\Project\\StockPulse\npowershell.exe -File scripts\\release.ps1 -App chart-api; "exit=$LASTEXITCODE"'
 const LONG = `Background command "${COMMAND}" completed (exit code 0)`
-const SHORT = 'Background command "Set-Location D:\\Project\\StockPulse power..." completed (exit code 0)'
+const SHORT = 'Background command completed (exit code 0)'
 const notice = { kind: 'task-notification' } as const
 
 const world = (on: On, isFoldOn = true): void => {
@@ -38,12 +38,13 @@ const rowText = async ($: Engine, props: object): Promise<string> => {
   return drawn
 }
 
-test('a long name in a notice is cut and joined into one line, and the words around it stay', () => {
+test('the name in a notice is left out, long or short, and the words around it stay', () => {
   expect(foldNotice(LONG)).toBe(SHORT)
+  expect(foldNotice('Background command "Run the tests" completed (exit code 0)')).toBe(SHORT)
+  expect(foldNotice('Dynamic workflow "review" completed')).toBe('Dynamic workflow completed')
 })
 
-test('a notice with a short name or no name stays as it is', () => {
-  expect(foldNotice('Background command "Run the tests" completed (exit code 0)')).toBe('Background command "Run the tests" completed (exit code 0)')
+test('a notice with no name stays as it is', () => {
   expect(foldNotice('Task completed')).toBe('Task completed')
 })
 
