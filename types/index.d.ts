@@ -2,11 +2,17 @@ export type Call = { id: string; name: string }
 
 export type Run = { id: string; calls: Call[]; isClosed: boolean }
 
-export type Change = { id: string; added: number; removed: number }
+export type CallRecord = {
+  runId: string | null
+  isDone: boolean
+  isFailed: boolean
+  added: number | null
+  removed: number | null
+  start: number | null
+  end: number | null
+}
 
-export type Timing = { id: string; start: number; end: number }
-
-export type RunState = { runs: Run[]; failed: string[]; done: string[]; changes: Change[]; times: Timing[] }
+export type FoldIndex = { runIds: string[]; openId: string | null }
 
 export type BandState = {
   model: { id: string; effort?: string | number | undefined } | null
@@ -26,6 +32,6 @@ export type BandState = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'cc-chat-tweaks': { expanded: string[]; runs: RunState; blink: boolean; charCount: number; band: BandState; bandNow: number; turnLogCost: number | null; hydrated: string }
+    'cc-chat-tweaks': { expanded: string[]; foldCall: StateFamily<CallRecord>; foldRun: StateFamily<Run>; foldIndex: FoldIndex; foldHydrated: string; blink: boolean; charCount: number; band: BandState; bandNow: number; turnLogCost: number | null }
   }
 }

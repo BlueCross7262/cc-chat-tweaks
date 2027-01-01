@@ -308,6 +308,7 @@ The sources are TypeScript loaded as is, with no build step.
 | `hooks/settings.ts` | The `use-*` switches, their defaults, their lookup across settings sources and the missing-switch merge. |
 | `hooks/doctor.ts` | Pure report building for `/tweaks-doctor`. |
 | `hooks/runs.ts` | Pure run bookkeeping: boundaries, pending state, change totals. |
+| `hooks/run-store.ts` | The fold records in `$.state`: `foldCall` per call, `foldRun` per run and `foldIndex` for the order. Run changes go through one queue, and each job writes `foldIndex` first, because a dispatch reads `$.state` as of its first read until it writes. Rows never read `foldIndex`, so a new run does not redraw them all. |
 | `hooks/edit-counts.ts` | Pure line counting and unified-diff building. |
 | `types/index.d.ts` | The `$.state` contract. |
 

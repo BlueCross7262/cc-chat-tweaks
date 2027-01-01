@@ -125,3 +125,50 @@ test('a session whose messages cannot be read starts with no runs and still trac
 
   expect(await doctorText($)).toContain('runs tracked: 1')
 })
+
+const rowText = async ($: Engine, id: string): Promise<string> => {
+  const ui = await $.ui.mount({
+    plugin: 'cc-chat-tweaks',
+    surface: 'terminal',
+    component: 'ToolUse',
+    requestId: id,
+    props: { tool_use_id: id, tool: 'Read', input: {}, isRunning: false, isErrored: false, isInterrupted: false, output: {} } as never,
+  })
+  const found = await ui.findAll({ type: 'Text' })
+
+  await ui.unmount()
+
+  return found.map(item => item.text).join('')
+}
+
+test('a second replay of a session keeps the times measured live', async ($, on) => {
+  const w = world(on, { s1: [], s2: [] })
+  on('classic.PostToolUse', () => ({}) as never)
+  on('ui.render', () => ({ type: 'Text', props: {}, children: ['engine row'] }) as never)
+  await start($)
+  await $.session.append(liveRow('response', 'x'))
+  await $.classic.PostToolUse({ tool_name: 'Read', tool_input: {}, tool_response: {}, tool_use_id: 'x', duration_ms: 5 })
+  await $.session.append(liveRow('tool-result', 'x'))
+
+  w.messages.s1 = [asked(), called('x'), answered('x'), said('done')]
+  w.id = 's2'
+  await w.clock.advance(600)
+  w.id = 's1'
+  await w.clock.advance(600)
+
+  expect(await rowText($, 'x')).toContain('Called 1 time in 5ms Read')
+})
+
+test('the mark of a pending run blinks', async ($, on) => {
+  const w = world(on, { s1: [] })
+  on('ui.render', () => ({ type: 'Text', props: {}, children: ['engine row'] }) as never)
+  await start($)
+  await $.session.append(liveRow('response', 'x'))
+  await w.clock.advance(600)
+
+  expect((await rowText($, 'x')).startsWith('● ')).toBe(false)
+
+  await w.clock.advance(600)
+
+  expect((await rowText($, 'x')).startsWith('● ')).toBe(true)
+})

@@ -1,36 +1,33 @@
-import type { Call, Change, Run, RunState, Timing } from '../types'
+import type { Call, CallRecord, FoldIndex, Run } from '../types'
 import { countOutput, type EditOutput } from './edit-counts'
 import { DEFAULT_UNFOLDED_TOOLS } from './settings'
 import { formatMs } from './upgrade-logic'
 
 export const FOLD_MIN_CALLS = 1
 
-const MAX_RUNS = 60
-const MAX_IDS = 400
 const TALLY_SHOWN = 4
 
-export const EMPTY_RUN_STATE: RunState = { runs: [], failed: [], done: [], changes: [], times: [] }
+export const EMPTY_INDEX: FoldIndex = { runIds: [], openId: null }
 
-export const normalizeState = (state: Partial<RunState> | null | undefined): RunState => {
-  if (
-    state != null &&
-    state.runs !== undefined &&
-    state.failed !== undefined &&
-    state.done !== undefined &&
-    state.changes !== undefined &&
-    state.times !== undefined
-  ) {
-    return state as RunState
-  }
-
-  return {
-    runs: state?.runs ?? [],
-    failed: state?.failed ?? [],
-    done: state?.done ?? [],
-    changes: state?.changes ?? [],
-    times: state?.times ?? [],
-  }
+export const EMPTY_CALL: CallRecord = {
+  runId: null,
+  isDone: false,
+  isFailed: false,
+  added: null,
+  removed: null,
+  start: null,
+  end: null,
 }
+
+export type CallRecords = Record<string, Partial<CallRecord>>
+
+export type FoldState = { index: FoldIndex; runs: Record<string, Run>; calls: CallRecords }
+
+export const openState = (index: FoldIndex, open: Run | undefined): FoldState => ({
+  index,
+  runs: open === undefined ? {} : { [open.id]: open },
+  calls: {},
+})
 
 const linesOf = (text: string): string[] =>
   text === '' ? [] : text.replace(/\n$/, '').split('\n')
@@ -89,32 +86,18 @@ export const changeOf = (
     : null
 }
 
-export const recordChange = (stored: RunState, change: Change): RunState => {
-  const state = normalizeState(stored)
-
-  return { ...state, changes: [...state.changes, change].slice(-MAX_IDS) }
-}
-
-export const recordTime = (stored: RunState, timing: Timing): RunState => {
-  const state = normalizeState(stored)
-
-  return { ...state, times: [...state.times, timing].slice(-MAX_IDS) }
-}
-
 export const timingOf = (
   event: { tool_use_id: string; duration_ms?: number; agent_id?: string },
   end: number,
-): Timing | null =>
+): { start: number; end: number } | null =>
   event.agent_id === undefined &&
   event.tool_use_id !== '' &&
   Number.isFinite(end) &&
   typeof event.duration_ms === 'number' &&
   Number.isFinite(event.duration_ms) &&
   event.duration_ms >= 0
-    ? { id: event.tool_use_id, start: end - event.duration_ms, end }
+    ? { start: end - event.duration_ms, end }
     : null
-
-const isSpan = (timing: Timing): boolean => Number.isFinite(timing.start) && Number.isFinite(timing.end)
 
 type Block = {
   type?: string
@@ -152,66 +135,70 @@ const blocksOf = (content: unknown): Block[] =>
     ? content.filter((block): block is Block => typeof block === 'object' && block !== null)
     : []
 
-const closeLast = (runs: Run[]): Run[] => {
-  const last = runs[runs.length - 1]
+const openRunOf = ({ index, runs }: FoldState): Run | undefined => {
+  const run = index.openId === null ? undefined : runs[index.openId]
 
-  return last !== undefined && !last.isClosed
-    ? [...runs.slice(0, -1), { ...last, isClosed: true }]
-    : runs
+  return run?.isClosed === false ? run : undefined
 }
 
-const addCall = (runs: Run[], call: Call): Run[] => {
-  const last = runs[runs.length - 1]
+export const closeOpenRun = (state: FoldState): FoldState => {
+  const open = openRunOf(state)
 
-  return last !== undefined && !last.isClosed
-    ? [...runs.slice(0, -1), { ...last, calls: [...last.calls, call] }]
-    : [...runs, { id: call.id, calls: [call], isClosed: false }]
+  return open === undefined
+    ? state
+    : {
+        ...state,
+        index: { ...state.index, openId: null },
+        runs: { ...state.runs, [open.id]: { ...open, isClosed: true } },
+      }
 }
 
-const withResponse = (state: RunState, blocks: Block[], unfolded: readonly string[]): RunState => {
-  let runs = state.runs
+const addCall = (state: FoldState, call: Call): FoldState => {
+  const open = openRunOf(state)
+  const run = open === undefined
+    ? { id: call.id, calls: [call], isClosed: false }
+    : { ...open, calls: [...open.calls, call] }
+
+  return {
+    index: open === undefined ? { runIds: [...state.index.runIds, run.id], openId: run.id } : state.index,
+    runs: { ...state.runs, [run.id]: run },
+    calls: { ...state.calls, [call.id]: { ...state.calls[call.id], runId: run.id } },
+  }
+}
+
+const withResponse = (stored: FoldState, blocks: Block[], unfolded: readonly string[]): FoldState => {
+  let state = stored
 
   for (const block of blocks) {
     if (block.type === 'tool_use' && unfolded.includes(block.name ?? '')) {
-      runs = closeLast(runs)
+      state = closeOpenRun(state)
     } else if (block.type === 'tool_use' && typeof block.id === 'string') {
-      runs = addCall(runs, { id: block.id, name: block.name ?? 'tool' })
+      state = addCall(state, { id: block.id, name: block.name ?? 'tool' })
     } else if (block.type === 'text' && (block.text ?? '').trim() !== '') {
-      runs = closeLast(runs)
+      state = closeOpenRun(state)
     }
   }
 
-  return runs === state.runs ? state : { ...state, runs: runs.slice(-MAX_RUNS) }
+  return state
 }
 
-const withResults = (state: RunState, blocks: Block[]): RunState => {
-  const results = blocks.filter(
-    (block): block is Block & { tool_use_id: string } =>
-      block.type === 'tool_result' && typeof block.tool_use_id === 'string',
-  )
+const withResults = (state: FoldState, blocks: Block[]): FoldState => {
+  const calls = { ...state.calls }
+  let hasResult = false
 
-  if (results.length === 0) {
-    return state
+  for (const block of blocks) {
+    if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+      calls[block.tool_use_id] = {
+        ...calls[block.tool_use_id],
+        isDone: true,
+        ...(block.is_error === true ? { isFailed: true } : {}),
+      }
+      hasResult = true
+    }
   }
 
-  const failedIds = results.filter(block => block.is_error === true).map(block => block.tool_use_id)
-
-  return {
-    ...state,
-    done: [...state.done, ...results.map(block => block.tool_use_id)].slice(-MAX_IDS),
-    failed: [...state.failed, ...failedIds].slice(-MAX_IDS),
-  }
+  return hasResult ? { ...state, calls } : state
 }
-
-export const closeOpenRun = (stored: RunState): RunState => {
-  const state = normalizeState(stored)
-  const runs = closeLast(state.runs)
-
-  return runs === state.runs ? state : { ...state, runs }
-}
-
-export const closeRunOnTurnEnd = (stored: RunState, agentId: string | undefined): RunState =>
-  agentId === undefined ? closeOpenRun(stored) : stored
 
 const TRACKED_DOORS: readonly string[] = ['prompt', 'response', 'tool-result']
 
@@ -219,12 +206,10 @@ export const isTrackedRow = (row: AppendedRow): boolean =>
   row.agentId === undefined && TRACKED_DOORS.includes(row.door)
 
 export const applyRow = (
-  stored: RunState,
+  state: FoldState,
   row: AppendedRow,
   unfolded: readonly string[] = DEFAULT_UNFOLDED_TOOLS,
-): RunState => {
-  const state = normalizeState(stored)
-
+): FoldState => {
   if (row.agentId !== undefined) {
     return state
   }
@@ -243,7 +228,6 @@ export const applyRow = (
 
   return state
 }
-
 
 export type ReplayMessage = {
   role: string
@@ -276,32 +260,38 @@ const rowOfMessage = (message: ReplayMessage): AppendedRow => {
 export const replayRuns = (
   messages: readonly ReplayMessage[],
   unfolded: readonly string[] = DEFAULT_UNFOLDED_TOOLS,
-): RunState => {
-  const state = closeOpenRun(messages.reduce((sum, message) => applyRow(sum, rowOfMessage(message), unfolded), EMPTY_RUN_STATE))
-  const uses = messages.flatMap(message => (message.role === 'assistant' ? message.toolUses : []))
-  const answered = new Set(state.done)
-  const changes = uses.flatMap(use => {
-    const change = changeOf(use.tool, use.input, use.result)
+): FoldState => {
+  const runs: Record<string, Run> = {}
+  const calls: CallRecords = {}
+  let index = EMPTY_INDEX
 
-    return change === null ? [] : [{ id: use.tool_use_id, ...change }]
-  })
+  const step = (change: (state: FoldState) => FoldState): void => {
+    const next = change(openState(index, openRunOf({ index, runs, calls })))
 
-  return {
-    ...state,
-    done: [...state.done, ...uses.map(use => use.tool_use_id).filter(id => !answered.has(id))].slice(-MAX_IDS),
-    changes: changes.slice(-MAX_IDS),
+    Object.assign(runs, next.runs)
+
+    for (const [id, patch] of Object.entries(next.calls)) {
+      calls[id] = { ...calls[id], ...patch }
+    }
+
+    index = next.index
   }
+
+  for (const message of messages) {
+    for (const use of message.role === 'assistant' ? message.toolUses : []) {
+      calls[use.tool_use_id] = { runId: null, isDone: true, ...changeOf(use.tool, use.input, use.result) }
+    }
+
+    step(state => applyRow(state, rowOfMessage(message), unfolded))
+  }
+
+  step(closeOpenRun)
+
+  return { index, runs, calls }
 }
 
-export const hasPending = (stored: RunState): boolean => {
-  const state = normalizeState(stored)
-  const last = state.runs[state.runs.length - 1]
-
-  return (
-    last !== undefined &&
-    (!last.isClosed || last.calls.some(call => !state.done.includes(call.id)))
-  )
-}
+export const isPendingRun = (run: Run, records: CallRecords): boolean =>
+  !run.isClosed || run.calls.some(call => records[call.id]?.isDone !== true)
 
 export const SHOW_ROW: RowView = { header: null, showRow: true }
 
@@ -314,63 +304,44 @@ export type RowProps = {
 }
 
 export const isStreamingRow = (
-  stored: RunState,
   props: RowProps,
   unfolded: readonly string[] = DEFAULT_UNFOLDED_TOOLS,
 ): boolean =>
   !unfolded.includes(props.tool) &&
   props.output === undefined &&
   !props.isErrored &&
-  !props.isInterrupted &&
-  !normalizeState(stored).runs.some(run => run.calls.some(call => call.id === props.tool_use_id))
+  !props.isInterrupted
 
-export const viewOf = (stored: RunState, ids: readonly string[]): RowView => {
-  const state = normalizeState(stored)
-  const run = state.runs.find(item => item.calls.some(call => call.id === ids[0]))
-
-  if (run === undefined) {
+export const viewOf = (run: Run | undefined, records: CallRecords, id: string): RowView => {
+  if (run === undefined || run.calls.length < FOLD_MIN_CALLS) {
     return SHOW_ROW
   }
 
-  const folded = run.calls
-
-  if (folded.length < FOLD_MIN_CALLS) {
-    return SHOW_ROW
+  if (run.calls[0]?.id !== id) {
+    return { header: null, showRow: false }
   }
 
-  const firstId = folded[0]?.id
-  const isPending = !run.isClosed || run.calls.some(call => !state.done.includes(call.id))
-  const succeededIds = folded.map(call => call.id).filter(id => !state.failed.includes(id))
-  const totals = state.changes
-    .filter(change => succeededIds.includes(change.id))
-    .reduce(
-      (sum, change) => ({ added: sum.added + change.added, removed: sum.removed + change.removed }),
-      { added: 0, removed: 0 },
-    )
-  const timed = new Map(state.times.filter(isSpan).map(timing => [timing.id, timing]))
-  const owed = folded.filter(call => !timed.has(call.id) && !state.failed.includes(call.id))
-  const spans = folded.flatMap(call => {
-    const span = timed.get(call.id)
+  const found = run.calls.map(call => ({ ...EMPTY_CALL, ...records[call.id] }))
+  const succeeded = found.filter(record => !record.isFailed)
+  const isPending = isPendingRun(run, records)
+  const spans = found.flatMap(({ start, end }) => (start === null || end === null ? [] : [{ start, end }]))
+  const hasOwed = succeeded.some(record => record.start === null || record.end === null)
 
-    return span === undefined ? [] : [span]
-  })
-  const ms = isPending || owed.length > 0 || spans.length === 0
-    ? null
-    : Math.max(...spans.map(span => span.end)) - Math.min(...spans.map(span => span.start))
-  const header: Header | null =
-    firstId !== undefined && ids.includes(firstId)
-      ? {
-          run,
-          count: folded.length,
-          isPending,
-          calls: folded,
-          failed: folded.length - succeededIds.length,
-          ...totals,
-          ms,
-        }
-      : null
-
-  return { header, showRow: false }
+  return {
+    header: {
+      run,
+      count: run.calls.length,
+      isPending,
+      calls: run.calls,
+      failed: found.length - succeeded.length,
+      added: succeeded.reduce((sum, record) => sum + (record.added ?? 0), 0),
+      removed: succeeded.reduce((sum, record) => sum + (record.removed ?? 0), 0),
+      ms: isPending || hasOwed || spans.length === 0
+        ? null
+        : Math.max(...spans.map(span => span.end)) - Math.min(...spans.map(span => span.start)),
+    },
+    showRow: false,
+  }
 }
 
 export const labelOf = (name: string): string => {
@@ -428,15 +399,13 @@ export type Untimed = {
 const labelsOf = (calls: readonly Call[]): string[] =>
   [...new Set(calls.map(call => labelOf(call.name)))].sort()
 
-export const untimedOf = (stored: RunState): Untimed => {
-  const state = normalizeState(stored)
-  const timedIds = new Set(state.times.filter(isSpan).map(timing => timing.id))
-  const calls = state.runs.flatMap(run => run.calls).filter(call => state.done.includes(call.id))
-  const untimed = calls.filter(call => !timedIds.has(call.id))
+export const untimedOf = (runs: readonly Run[], records: CallRecords): Untimed => {
+  const calls = runs.flatMap(run => run.calls).filter(call => records[call.id]?.isDone === true)
+  const untimed = calls.filter(call => typeof records[call.id]?.end !== 'number')
 
   return {
-    failed: labelsOf(untimed.filter(call => state.failed.includes(call.id))),
-    others: labelsOf(untimed.filter(call => !state.failed.includes(call.id))),
+    failed: labelsOf(untimed.filter(call => records[call.id]?.isFailed === true)),
+    others: labelsOf(untimed.filter(call => records[call.id]?.isFailed !== true)),
     perTool: labelsOf(calls).map(label => [
       label,
       {

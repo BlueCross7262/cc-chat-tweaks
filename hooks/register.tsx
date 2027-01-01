@@ -18,26 +18,27 @@ import {
   type EditOutput,
 } from './edit-counts'
 import {
-  applyRow,
   changeOf,
-  closeRunOnTurnEnd,
-  EMPTY_RUN_STATE,
   failedSeparator,
   hasChanges,
-  hasPending,
   headerText,
   isTrackedRow,
   isStreamingRow,
-  normalizeState,
-  recordChange,
-  recordTime,
-  replayRuns,
   SHOW_ROW,
   timingOf,
-  untimedOf,
-  viewOf,
   type Header,
 } from './runs'
+import {
+  closeFold,
+  hydrateFolds,
+  isLastRunPending,
+  readFoldStats,
+  readRun,
+  readUnfolded,
+  readView,
+  recordCall,
+  trackRow,
+} from './run-store'
 import { drawAnswer, drawDeclined } from './answer-colors'
 import { completeBand, registerBand, startBandTick } from './band'
 import { currentPromptTurnId, logTurn, noteUserTurn, TURN_LOG_COMMAND, TURN_LOG_HELP, turnLogReport } from './turn-log'
@@ -47,7 +48,6 @@ import { formatReport, versionText, type DoctorInput } from './doctor'
 import { COMMAND as UPGRADE_COMMAND, COMMAND_HELP, KEY_MIN_LEN, registerUpgrade } from './upgrade'
 import { MIN_LEN, parseMinLen } from './upgrade-logic'
 import {
-  DEFAULT_UNFOLDED_TOOLS,
   describeExtras,
   describeFlags,
   defaultOf,
@@ -56,7 +56,6 @@ import {
   labelOf,
   minLengthOf,
   SETTINGS_SOURCES,
-  unfoldedToolsOf,
   withMissingDefaults,
   type Flags,
 } from './settings'
@@ -67,9 +66,7 @@ const FAILED_COLOR = 'rgb(255,153,0)'
 const BLINK_MS = 600
 
 const expandedAtom = atom({ plugin: 'cc-chat-tweaks', key: 'expanded' } as const, [])
-const runsAtom = atom({ plugin: 'cc-chat-tweaks', key: 'runs' } as const, EMPTY_RUN_STATE)
 const blinkAtom = atom({ plugin: 'cc-chat-tweaks', key: 'blink' } as const, true)
-const hydratedAtom = atom({ plugin: 'cc-chat-tweaks', key: 'hydrated' } as const, '')
 
 type ToolUseInput = RenderInputOf<'ToolUse', RenderSurface>
 
@@ -79,16 +76,6 @@ type SettingsReader = {
 
 const readFlags = async ($: SettingsReader): Promise<Flags> =>
   flagsOf(await Promise.all(SETTINGS_SOURCES.map(source => $.settings.read({ source }))))
-
-const readUnfolded = async ($: SettingsReader): Promise<readonly string[]> => {
-  try {
-    const sources = await Promise.all(SETTINGS_SOURCES.map(source => $.settings.read({ source })))
-
-    return unfoldedToolsOf(sources) ?? DEFAULT_UNFOLDED_TOOLS
-  } catch {
-    return DEFAULT_UNFOLDED_TOOLS
-  }
-}
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
@@ -101,32 +88,8 @@ const recordDuration = async (
     const timing = timingOf(event, await $.clock.now())
 
     if (timing !== null) {
-      await update($, runsAtom, state => recordTime(state, timing))
+      await recordCall($, event.tool_use_id, timing)
     }
-  } catch {
-    return
-  }
-}
-
-const hydrateRuns = async ($: EngineInterface): Promise<void> => {
-  try {
-    const id = await $.session.id()
-
-    if ((await read($, hydratedAtom)) === id) {
-      return
-    }
-
-    await update($, hydratedAtom, () => id)
-
-    const found = await $.session.messages()
-
-    if (!Array.isArray(found)) {
-      return
-    }
-
-    const replayed = replayRuns(found, await readUnfolded($))
-
-    await update($, runsAtom, state => ({ ...replayed, times: normalizeState(state).times }))
   } catch {
     return
   }
@@ -138,13 +101,13 @@ export const register: Register = on => {
   registerBand(on)
 
   on('session.start', async ($, e, next) => {
-    await hydrateRuns($)
+    await hydrateFolds($)
 
     const blinkTick = async (): Promise<void> => {
-      await hydrateRuns($)
+      await hydrateFolds($)
 
       try {
-        const isPending = hasPending(await read($, runsAtom))
+        const isPending = await isLastRunPending($)
         const isOn = await read($, blinkAtom)
 
         if (isPending) {
@@ -187,9 +150,7 @@ export const register: Register = on => {
       const row = { door: e.door, agentId: e.agentId, content: e.message.content }
 
       if (isTrackedRow(row)) {
-        const unfolded = await readUnfolded($)
-
-        await update($, runsAtom, state => applyRow(state, row, unfolded))
+        await trackRow($, row, await readUnfolded($))
       }
     } catch {
       return next(e)
@@ -205,7 +166,7 @@ export const register: Register = on => {
       const change = changeOf(e.tool, e as Record<string, unknown>, (outcome as { result?: unknown }).result)
 
       if (change !== null) {
-        await update($, runsAtom, state => recordChange(state, { id: e.tool_use_id, ...change }))
+        await recordCall($, e.tool_use_id, change)
       }
     } catch {
       return outcome
@@ -242,7 +203,7 @@ export const register: Register = on => {
 
     try {
       if (e.agentId === undefined) {
-        await update($, runsAtom, state => closeRunOnTurnEnd(state, e.agentId))
+        await closeFold($)
       }
     } catch {
       return next(e)
@@ -253,8 +214,9 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const flags = await readFlags($)
+    const view = flags['use-tool-fold'] ? await readView($, e.props.tool_use_id) : SHOW_ROW
 
-    if (flags['use-tool-fold'] && isStreamingRow(await read($, runsAtom), e.props, await readUnfolded($))) {
+    if (flags['use-tool-fold'] && view.showRow && isStreamingRow(e.props, await readUnfolded($))) {
       const { Box } = $.ui.resolve(e)
 
       return <Box key={`streaming-${e.props.tool_use_id}`} />
@@ -265,10 +227,6 @@ export const register: Register = on => {
     if (declined !== null) {
       return declined
     }
-
-    const view = flags['use-tool-fold']
-      ? viewOf(await read($, runsAtom), [e.props.tool_use_id])
-      : SHOW_ROW
 
     if (view.header === null && view.showRow) {
       return drawEditRow($, e, next, flags['use-edit-summary'])
@@ -291,11 +249,9 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const flags = await readFlags($)
-    const view = flags['use-tool-fold']
-      ? viewOf(await read($, runsAtom), [e.props.tool_use_id])
-      : SHOW_ROW
+    const isFolded = flags['use-tool-fold'] && (await readRun($, e.props.tool_use_id)) !== undefined
 
-    if (view.showRow && !(isEditTool(e.props.tool) && !e.props.isErrored && flags['use-edit-summary'])) {
+    if (!isFolded && !(isEditTool(e.props.tool) && !e.props.isErrored && flags['use-edit-summary'])) {
       return (flags['use-answer-colors'] ? drawAnswer($, e) : null) ?? next(e)
     }
 
@@ -350,7 +306,6 @@ const collectDoctorInput = async ($: EngineInterface): Promise<DoctorInput> => {
   const named = await Promise.all(
     SETTINGS_SOURCES.map(async source => [source, await $.settings.read({ source })] as const),
   )
-  const state = normalizeState(await read($, runsAtom))
   const surface = await $.session.surface().then(String, () => 'unknown')
   const version = await $.session.version().then(versionText, () => 'unknown')
   const stored = parseMinLen(await $.store.get(KEY_MIN_LEN))
@@ -365,15 +320,7 @@ const collectDoctorInput = async ($: EngineInterface): Promise<DoctorInput> => {
     flags: describeFlags(named),
     extras,
     ignored: ignoredKeysOf(named),
-    runs: {
-      tracked: state.runs.length,
-      pending: hasPending(state),
-      failed: state.failed.length,
-      changes: state.changes.length,
-      times: state.times.length,
-      done: state.done.length,
-      untimed: untimedOf(state),
-    },
+    runs: await readFoldStats($),
     upgrade: { minLen },
     env: { surface, version },
   }

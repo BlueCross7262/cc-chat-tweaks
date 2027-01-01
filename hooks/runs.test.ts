@@ -1,73 +1,98 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { RunState } from '../types'
+import type { Run } from '../types'
 import {
   applyRow,
   changeOf,
   closeOpenRun,
-  closeRunOnTurnEnd,
   diffCounts,
-  EMPTY_RUN_STATE,
+  EMPTY_INDEX,
   failedSeparator,
   hasChanges,
-  hasPending,
   hasMoreNames,
   headerText,
   isTrackedRow,
+  isPendingRun,
   isStreamingRow,
   labelOf,
   namesOf,
-  recordChange,
-  recordTime,
   replayRuns,
   timingOf,
+  openState,
   untimedOf,
-  viewOf,
+  viewOf as viewOfRun,
   type AppendedRow,
+  type FoldState,
   type Header,
   type ReplayMessage,
   type RowProps,
+  type RowView,
 } from './runs'
 
 const response = (...blocks: unknown[]): AppendedRow => ({ door: 'response', content: blocks })
 const use = (id: string, name = 'Read') => ({ type: 'tool_use', id, name })
 const text = (value: string) => ({ type: 'text', text: value })
 
-const feed = (rows: AppendedRow[], from: RunState = EMPTY_RUN_STATE, unfolded?: readonly string[]): RunState =>
+const EMPTY = openState(EMPTY_INDEX, undefined)
+
+const runsOf = (state: FoldState): Run[] => state.index.runIds.flatMap(id => state.runs[id] ?? [])
+
+const idsOf = (state: FoldState): string[][] => runsOf(state).map(run => run.calls.map(call => call.id))
+
+const viewOf = (state: FoldState, id: string): RowView =>
+  viewOfRun(runsOf(state).find(run => run.calls.some(call => call.id === id)), state.calls, id)
+
+const record = (state: FoldState, id: string, patch: FoldState['calls'][string]): FoldState => ({
+  ...state,
+  calls: { ...state.calls, [id]: { ...state.calls[id], ...patch } },
+})
+
+const recordTime = (state: FoldState, { id, ...span }: { id: string; start: number; end: number }): FoldState =>
+  record(state, id, span)
+
+const recordChange = (state: FoldState, { id, ...change }: { id: string; added: number; removed: number }): FoldState =>
+  record(state, id, change)
+
+const hasPending = (state: FoldState): boolean => runsOf(state).some(run => isPendingRun(run, state.calls))
+
+const flagged = (state: FoldState, key: 'isDone' | 'isFailed'): string[] =>
+  Object.keys(state.calls).filter(id => state.calls[id]?.[key] === true)
+
+const feed = (rows: AppendedRow[], from: FoldState = EMPTY, unfolded?: readonly string[]): FoldState =>
   rows.reduce((state, row) => applyRow(state, row, unfolded), from)
 
 test('tool calls without a message between them join one run', () => {
   const state = feed([response(use('a')), response(use('b', 'Edit')), response(use('c'))])
 
-  expect(state.runs).toHaveLength(1)
-  expect(state.runs[0]?.calls.map(call => call.id)).toEqual(['a', 'b', 'c'])
+  expect(runsOf(state)).toHaveLength(1)
+  expect(runsOf(state)[0]?.calls.map(call => call.id)).toEqual(['a', 'b', 'c'])
 })
 
 test('AskUserQuestion joins no run and closes the open one', () => {
   const state = feed([response(use('a'), use('q', 'AskUserQuestion'), use('b'))])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b']])
-  expect(viewOf(state, ['q'])).toEqual({ header: null, showRow: true })
+  expect(idsOf(state)).toEqual([['a'], ['b']])
+  expect(viewOf(state, 'q')).toEqual({ header: null, showRow: true })
 })
 
 test('Skill joins no run and closes the open one', () => {
   const state = feed([response(use('a'), use('s', 'Skill'), use('b'))])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b']])
-  expect(viewOf(state, ['s'])).toEqual({ header: null, showRow: true })
+  expect(idsOf(state)).toEqual([['a'], ['b']])
+  expect(viewOf(state, 's')).toEqual({ header: null, showRow: true })
 })
 
 test('Agent joins no run and closes the open one', () => {
   const state = feed([response(use('a'), use('g', 'Agent'), use('b'))])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b']])
-  expect(viewOf(state, ['g'])).toEqual({ header: null, showRow: true })
+  expect(idsOf(state)).toEqual([['a'], ['b']])
+  expect(viewOf(state, 'g')).toEqual({ header: null, showRow: true })
 })
 
 test('AskUserQuestion alone leaves the runs untouched', () => {
   const state = feed([response(use('q', 'AskUserQuestion'))])
 
-  expect(state).toBe(EMPTY_RUN_STATE)
+  expect(state).toBe(EMPTY)
 })
 
 test('a text message closes the run and the next call starts another', () => {
@@ -77,13 +102,13 @@ test('a text message closes the run and the next call starts another', () => {
     response(use('c'), use('d')),
   ])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a', 'b'], ['c', 'd']])
+  expect(idsOf(state)).toEqual([['a', 'b'], ['c', 'd']])
 })
 
 test('text before the calls of one response starts the run those calls join', () => {
   const state = feed([response(use('a')), response(text('now editing'), use('b'), use('c'))])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b', 'c']])
+  expect(idsOf(state)).toEqual([['a'], ['b', 'c']])
 })
 
 test('blank text and thinking do not close a run', () => {
@@ -94,19 +119,19 @@ test('blank text and thinking do not close a run', () => {
     response(use('b')),
   ])
 
-  expect(state.runs).toHaveLength(1)
+  expect(runsOf(state)).toHaveLength(1)
 })
 
 test('a new prompt closes the open run', () => {
   const state = feed([response(use('a')), { door: 'prompt', content: [text('next')] }, response(use('b'))])
 
-  expect(state.runs).toHaveLength(2)
+  expect(runsOf(state)).toHaveLength(2)
 })
 
 test('rows from a subagent never touch the runs', () => {
   const state = feed([{ ...response(use('a')), agentId: 'sub1' }])
 
-  expect(state).toBe(EMPTY_RUN_STATE)
+  expect(state).toBe(EMPTY)
 })
 
 test('an unrelated row returns the same state object', () => {
@@ -122,21 +147,21 @@ test('an errored result is remembered as failed', () => {
     content: [{ type: 'tool_result', tool_use_id: 'b', is_error: true }],
   })
 
-  expect(state.failed).toEqual(['b'])
+  expect(flagged(state, 'isFailed')).toEqual(['b'])
 })
 
 test('a run of two or more calls folds into one header on its first call', () => {
   const state = feed([response(use('a'), use('b', 'Edit'), use('c'))])
 
-  expect(viewOf(state, ['a']).header?.count).toBe(3)
-  expect(viewOf(state, ['a']).showRow).toBe(false)
-  expect(viewOf(state, ['b'])).toEqual({ header: null, showRow: false })
-  expect(viewOf(state, ['c'])).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'a').header?.count).toBe(3)
+  expect(viewOf(state, 'a').showRow).toBe(false)
+  expect(viewOf(state, 'b')).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'c')).toEqual({ header: null, showRow: false })
 })
 
 test('a lone call folds into a header of its own', () => {
   const state = feed([response(use('a', 'Edit'))])
-  const view = viewOf(state, ['a'])
+  const view = viewOf(state, 'a')
 
   expect(view.showRow).toBe(false)
   expect(view.header && headerText(view.header)).toBe('Calling 1 time Edit')
@@ -147,7 +172,7 @@ test('a lone failed call folds into a header that counts the failure', () => {
     door: 'tool-result',
     content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true }],
   })
-  const view = viewOf(state, ['a'])
+  const view = viewOf(state, 'a')
 
   expect(view.showRow).toBe(false)
   expect(view.header).toMatchObject({ count: 1, failed: 1 })
@@ -163,42 +188,38 @@ const rowOf = (id: string, over: Partial<RowProps> = {}): RowProps => ({
 })
 
 test('a row drawn before its response is stored is hidden', () => {
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('a'))).toBe(true)
-})
-
-test('a row whose call is already in a run is not hidden', () => {
-  expect(isStreamingRow(feed([response(use('a'))]), rowOf('a'))).toBe(false)
+  expect(isStreamingRow(rowOf('a'))).toBe(true)
 })
 
 test('a row with a result, an error or an interrupt is not hidden', () => {
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('a', { output: {} }))).toBe(false)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('a', { isErrored: true }))).toBe(false)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('a', { isInterrupted: true }))).toBe(false)
+  expect(isStreamingRow(rowOf('a', { output: {} }))).toBe(false)
+  expect(isStreamingRow(rowOf('a', { isErrored: true }))).toBe(false)
+  expect(isStreamingRow(rowOf('a', { isInterrupted: true }))).toBe(false)
 })
 
 test('AskUserQuestion, Skill and Agent rows are never hidden', () => {
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('q', { tool: 'AskUserQuestion' }))).toBe(false)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('s', { tool: 'Skill' }))).toBe(false)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('g', { tool: 'Agent' }))).toBe(false)
+  expect(isStreamingRow(rowOf('q', { tool: 'AskUserQuestion' }))).toBe(false)
+  expect(isStreamingRow(rowOf('s', { tool: 'Skill' }))).toBe(false)
+  expect(isStreamingRow(rowOf('g', { tool: 'Agent' }))).toBe(false)
 })
 
 test('the unfolded list decides which tools close a run, and the default is AskUserQuestion, Skill and Agent', () => {
   const rows = [response(use('a'), use('g', 'Agent'), use('c'))]
 
-  expect(feed(rows).runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['c']])
-  expect(feed(rows, EMPTY_RUN_STATE, []).runs.map(run => run.calls.map(call => call.id))).toEqual([['a', 'g', 'c']])
-  expect(feed([response(use('a', 'Read'), use('b', 'Edit'))], EMPTY_RUN_STATE, ['Read']).runs.map(run => run.calls.map(call => call.id))).toEqual([['b']])
-  expect(feed([response(use('a', 'Bash'), use('b', 'Edit'))], EMPTY_RUN_STATE, ['Bash']).runs.map(run => run.calls.map(call => call.id))).toEqual([['b']])
+  expect(idsOf(feed(rows))).toEqual([['a'], ['c']])
+  expect(idsOf(feed(rows, EMPTY, []))).toEqual([['a', 'g', 'c']])
+  expect(idsOf(feed([response(use('a', 'Read'), use('b', 'Edit'))], EMPTY, ['Read']))).toEqual([['b']])
+  expect(idsOf(feed([response(use('a', 'Bash'), use('b', 'Edit'))], EMPTY, ['Bash']))).toEqual([['b']])
 })
 
 test('the unfolded list also decides which rows are never hidden while streaming', () => {
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('g', { tool: 'Agent' }), [])).toBe(true)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('r', { tool: 'Read' }), ['Read'])).toBe(false)
-  expect(isStreamingRow(EMPTY_RUN_STATE, rowOf('r', { tool: 'Read' }))).toBe(true)
+  expect(isStreamingRow(rowOf('g', { tool: 'Agent' }), [])).toBe(true)
+  expect(isStreamingRow(rowOf('r', { tool: 'Read' }), ['Read'])).toBe(false)
+  expect(isStreamingRow(rowOf('r', { tool: 'Read' }))).toBe(true)
 })
 
 test('a call that is in no run stays an ordinary row', () => {
-  expect(viewOf(EMPTY_RUN_STATE, ['x'])).toEqual({ header: null, showRow: true })
+  expect(viewOf(EMPTY, 'x')).toEqual({ header: null, showRow: true })
 })
 
 test('a failed call folds into the group and is counted in the header', () => {
@@ -207,10 +228,10 @@ test('a failed call folds into the group and is counted in the header', () => {
     content: [{ type: 'tool_result', tool_use_id: 'b', is_error: true }],
   })
 
-  expect(viewOf(state, ['a']).header).toMatchObject({ count: 3, failed: 1 })
-  expect(viewOf(state, ['a']).showRow).toBe(false)
-  expect(viewOf(state, ['b'])).toEqual({ header: null, showRow: false })
-  expect(viewOf(state, ['c'])).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'a').header).toMatchObject({ count: 3, failed: 1 })
+  expect(viewOf(state, 'a').showRow).toBe(false)
+  expect(viewOf(state, 'b')).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'c')).toEqual({ header: null, showRow: false })
 })
 
 test('the header stays on the first call when that call failed', () => {
@@ -219,31 +240,31 @@ test('the header stays on the first call when that call failed', () => {
     content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true }],
   })
 
-  expect(viewOf(state, ['a']).header).toMatchObject({ count: 2, failed: 1 })
-  expect(viewOf(state, ['a']).showRow).toBe(false)
-  expect(viewOf(state, ['b']).header).toBe(null)
+  expect(viewOf(state, 'a').header).toMatchObject({ count: 2, failed: 1 })
+  expect(viewOf(state, 'a').showRow).toBe(false)
+  expect(viewOf(state, 'b').header).toBe(null)
 })
 
 test('a header without failures counts none', () => {
-  expect(viewOf(feed([response(use('a'), use('b'))]), ['a']).header?.failed).toBe(0)
+  expect(viewOf(feed([response(use('a'), use('b'))]), 'a').header?.failed).toBe(0)
 })
 
-test('a group holds the header when it holds the first folded call', () => {
+test('the header names the run it stands for', () => {
   const state = feed([response(use('a'), use('b'), use('c'))])
-  const view = viewOf(state, ['a', 'b'])
+  const view = viewOf(state, 'a')
 
   expect(view.header?.run.id).toBe('a')
   expect(view.showRow).toBe(false)
-  expect(viewOf(state, ['c'])).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'c')).toEqual({ header: null, showRow: false })
 })
 
-test('keeps only the newest sixty runs', () => {
+test('keeps every run, however many there are', () => {
   const rows = Array.from({ length: 70 }, (_, index) => [
     response(use(`c${index}a`), use(`c${index}b`)),
     response(text('message')),
   ]).flat()
 
-  expect(feed(rows).runs).toHaveLength(60)
+  expect(runsOf(feed(rows))).toHaveLength(70)
 })
 
 test('names a tool by the last part of its MCP name', () => {
@@ -251,27 +272,10 @@ test('names a tool by the last part of its MCP name', () => {
   expect(labelOf('Edit')).toBe('Edit')
 })
 
-test('reads a state stored by an older version that lacks the done list', () => {
-  const legacy = { runs: [{ id: 'a', calls: [{ id: 'a', name: 'Read' }, { id: 'b', name: 'Edit' }], isClosed: true }], failed: [], unfolded: [] } as unknown as RunState
-
-  expect(viewOf(legacy, ['a']).header?.isPending).toBe(true)
-  expect(applyRow(legacy, resultFor('a', 'b')).done).toEqual(['a', 'b'])
-  expect(closeOpenRun(legacy).done).toEqual([])
-})
-
-test('a subagent turn ending leaves the open main run alone', () => {
-  const open = feed([response(use('a'))])
-  const afterSubagent = closeRunOnTurnEnd(open, 'p15-impl')
-  const state = feed([response(use('b'))], afterSubagent)
-
-  expect(afterSubagent).toBe(open)
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a', 'b']])
-})
-
 test('a main turn ending closes the open run', () => {
-  const state = feed([response(use('b'))], closeRunOnTurnEnd(feed([response(use('a'))]), undefined))
+  const state = feed([response(use('b'))], closeOpenRun(feed([response(use('a'))])))
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b']])
+  expect(idsOf(state)).toEqual([['a'], ['b']])
 })
 
 test('keeps the most used tools, cuts the list and sorts the names', () => {
@@ -390,8 +394,8 @@ const resultFor = (...ids: string[]): AppendedRow => ({
 
 test('says Calling while a call has no result and Called once every call has one and the run is closed', () => {
   const calls = feed([response(use('a', 'Read'), use('b', 'Edit'), use('c', 'Read'))])
-  const textOf = (state: RunState) => {
-    const header = viewOf(state, ['a']).header
+  const textOf = (state: FoldState) => {
+    const header = viewOf(state, 'a').header
 
     return header && headerText(header)
   }
@@ -408,7 +412,7 @@ test('a text message closes the run so a finished run reads Called', () => {
     resultFor('a', 'b'),
     response(text('summary')),
   ])
-  const header = viewOf(state, ['a']).header
+  const header = viewOf(state, 'a').header
 
   expect(header && headerText(header)).toBe('Called 2 times Read')
 })
@@ -422,7 +426,7 @@ test('the header shows the call time right after the count and omits it when the
   expect(headerText(headerOf(MANY, { ms: 1200, failed: 2 }))).toBe('Called 7 times in 1.2s Bash, Edit, Grep, Read')
 })
 
-const closedRun = (...ids: string[]): RunState =>
+const closedRun = (...ids: string[]): FoldState =>
   feed([response(...ids.map(id => use(id))), resultFor(...ids), response(text('done'))])
 
 test('the header time runs from the first call start to the last call end', () => {
@@ -431,7 +435,7 @@ test('the header time runs from the first call start to the last call end', () =
     { id: 'b', start: 1500, end: 3400 },
   )
 
-  expect(viewOf(state, ['a']).header?.ms).toBe(2400)
+  expect(viewOf(state, 'a').header?.ms).toBe(2400)
 })
 
 test('calls that ran at the same time count once, and a gap between calls counts', () => {
@@ -444,24 +448,18 @@ test('calls that ran at the same time count once, and a gap between calls counts
     { id: 'b', start: 5000, end: 6000 },
   )
 
-  expect(viewOf(parallel, ['a']).header?.ms).toBe(1250)
-  expect(viewOf(gap, ['a']).header?.ms).toBe(5000)
+  expect(viewOf(parallel, 'a').header?.ms).toBe(1250)
+  expect(viewOf(gap, 'a').header?.ms).toBe(5000)
 })
 
 test('the header has no time while a call is still pending or when one call has no recorded time', () => {
   const open = feed([response(use('a'), use('b')), resultFor('a')])
-  const timed = (state: RunState) =>
+  const timed = (state: FoldState) =>
     recordTime(recordTime(state, { id: 'a', start: 0, end: 1 }), { id: 'b', start: 0, end: 1 })
 
-  expect(viewOf(timed(open), ['a']).header?.ms).toBeNull()
-  expect(viewOf(recordTime(closedRun('a', 'b'), { id: 'a', start: 0, end: 1000 }), ['a']).header?.ms).toBeNull()
-  expect(viewOf(closedRun('a', 'b'), ['a']).header?.ms).toBeNull()
-})
-
-test('a time stored by an older version without a start and an end gives no header time', () => {
-  const stored = { ...closedRun('a', 'b'), times: [{ id: 'a', ms: 100 }, { id: 'b', ms: 200 }] } as unknown as RunState
-
-  expect(viewOf(stored, ['a']).header?.ms).toBeNull()
+  expect(viewOf(timed(open), 'a').header?.ms).toBeNull()
+  expect(viewOf(recordTime(closedRun('a', 'b'), { id: 'a', start: 0, end: 1000 }), 'a').header?.ms).toBeNull()
+  expect(viewOf(closedRun('a', 'b'), 'a').header?.ms).toBeNull()
 })
 
 test('a failed call counts in the time, and the later record of one call wins', () => {
@@ -471,33 +469,24 @@ test('a failed call counts in the time, and the later record of one call wins', 
     { id: 'b', start: 1100, end: 1600 },
   )
 
-  expect(viewOf(timed, ['a']).header?.failed).toBe(1)
-  expect(viewOf(timed, ['a']).header?.ms).toBe(600)
+  expect(viewOf(timed, 'a').header?.failed).toBe(1)
+  expect(viewOf(timed, 'a').header?.ms).toBe(600)
 })
 
-test('recorded times keep the newest 400 and leave the other lists alone', () => {
-  const state = Array.from({ length: 450 }, (_, i) => i).reduce(
-    (acc, i) => recordTime(acc, { id: `t${i}`, start: i, end: i + 1 }),
-    EMPTY_RUN_STATE,
+test('the first of 450 timed calls keeps its time', () => {
+  const ids = Array.from({ length: 450 }, (_, index) => `t${index}`)
+  const state = ids.reduce(
+    (sum, id, index) => recordTime(feed([response(use(id)), resultFor(id), response(text('done'))], sum), { id, start: index, end: index + 1 }),
+    EMPTY,
   )
 
-  expect(state.times).toHaveLength(400)
-  expect(state.times[0]).toEqual({ id: 't50', start: 50, end: 51 })
-  expect(state.times.at(-1)).toEqual({ id: 't449', start: 449, end: 450 })
-  expect(state.runs).toEqual([])
-})
-
-test('a state stored by an older version without the times list reads as empty and keeps its other lists', () => {
-  const legacy = { runs: [], failed: ['x'], done: ['y'], changes: [] } as unknown as RunState
-
-  expect(recordTime(legacy, { id: 'a', start: 1, end: 6 })).toEqual({ runs: [], failed: ['x'], done: ['y'], changes: [], times: [{ id: 'a', start: 1, end: 6 }] })
-  expect(closeOpenRun(legacy).times).toEqual([])
-  expect(closeOpenRun(EMPTY_RUN_STATE)).toBe(EMPTY_RUN_STATE)
+  expect(viewOf(state, 't0').header).toMatchObject({ isPending: false, ms: 1 })
+  expect(viewOf(state, 't449').header).toMatchObject({ isPending: false, ms: 1 })
 })
 
 test('a tool event gives a time only for the main thread and only when the engine reports a duration', () => {
-  expect(timingOf({ tool_use_id: 'a', duration_ms: 1200 }, 5000)).toEqual({ id: 'a', start: 3800, end: 5000 })
-  expect(timingOf({ tool_use_id: 'a', duration_ms: 0 }, 5000)).toEqual({ id: 'a', start: 5000, end: 5000 })
+  expect(timingOf({ tool_use_id: 'a', duration_ms: 1200 }, 5000)).toEqual({ start: 3800, end: 5000 })
+  expect(timingOf({ tool_use_id: 'a', duration_ms: 0 }, 5000)).toEqual({ start: 5000, end: 5000 })
   expect(timingOf({ tool_use_id: 'a', duration_ms: 1200, agent_id: 'sub-1' }, 5000)).toBeNull()
   expect(timingOf({ tool_use_id: 'a' }, 5000)).toBeNull()
   expect(timingOf({ tool_use_id: '', duration_ms: 5 }, 5000)).toBeNull()
@@ -556,7 +545,7 @@ test('sums the changes of the folded calls into the header', () => {
     removed: 4,
   })
 
-  expect(viewOf(state, ['a']).header).toMatchObject({ added: 5, removed: 5 })
+  expect(viewOf(state, 'a').header).toMatchObject({ added: 5, removed: 5 })
 })
 
 test('a failed call does not add to the header totals', () => {
@@ -566,7 +555,7 @@ test('a failed call does not add to the header totals', () => {
     content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true }],
   })
 
-  expect(viewOf(state, ['a']).header).toMatchObject({ added: 2, removed: 4, failed: 1 })
+  expect(viewOf(state, 'a').header).toMatchObject({ added: 2, removed: 4, failed: 1 })
 })
 
 test('a failed result also counts as done', () => {
@@ -579,11 +568,13 @@ test('a failed result also counts as done', () => {
     ],
   })
 
-  expect(state.done).toEqual(['a', 'b', 'c'])
-  expect(state.failed).toEqual(['a'])
+  expect(flagged(state, 'isDone')).toEqual(['a', 'b', 'c'])
+  expect(flagged(state, 'isFailed')).toEqual(['a'])
 })
 
-const untimedRun = (): RunState => {
+const untimedIn = (state: FoldState) => untimedOf(runsOf(state), state.calls)
+
+const untimedRun = (): FoldState => {
   const calls = feed([
     response(use('a', 'Read'), use('b', 'Edit'), use('c', 'Edit'), use('e', 'Grep'), use('d', 'Read')),
   ])
@@ -601,7 +592,7 @@ const untimedRun = (): RunState => {
 }
 
 test('lists the finished calls without a time, split into failed and others, with a tally per tool', () => {
-  expect(untimedOf(untimedRun())).toEqual({
+  expect(untimedIn(untimedRun())).toEqual({
     failed: ['Edit'],
     others: ['Grep'],
     perTool: [
@@ -612,19 +603,9 @@ test('lists the finished calls without a time, split into failed and others, wit
   })
 })
 
-test('a call whose stored time lacks a start and an end counts as without a time', () => {
-  const stored = { ...untimedRun(), times: [{ id: 'a', ms: 100 }] } as unknown as RunState
-
-  expect(untimedOf(stored).perTool).toEqual([
-    ['Edit', { untimed: 2, total: 2 }],
-    ['Grep', { untimed: 1, total: 1 }],
-    ['Read', { untimed: 1, total: 1 }],
-  ])
-})
-
 test('a state with no finished call has nothing without a time', () => {
-  expect(untimedOf(EMPTY_RUN_STATE)).toEqual({ failed: [], others: [], perTool: [] })
-  expect(untimedOf(feed([response(use('a'))]))).toEqual({ failed: [], others: [], perTool: [] })
+  expect(untimedIn(EMPTY)).toEqual({ failed: [], others: [], perTool: [] })
+  expect(untimedIn(feed([response(use('a'))]))).toEqual({ failed: [], others: [], perTool: [] })
 })
 
 test('only a main-loop prompt, response or tool result row can change the runs', () => {
@@ -643,7 +624,7 @@ test('only a main-loop prompt, response or tool result row can change the runs',
   }
 })
 
-const failedRun = (failedIds: string[], ...ids: string[]): RunState =>
+const failedRun = (failedIds: string[], ...ids: string[]): FoldState =>
   applyRow(closedRun(...ids), {
     door: 'tool-result',
     content: failedIds.map(id => ({ type: 'tool_result', tool_use_id: id, is_error: true })),
@@ -652,19 +633,19 @@ const failedRun = (failedIds: string[], ...ids: string[]): RunState =>
 test('a failed call without a time leaves the header time to the calls that have one', () => {
   const state = recordTime(failedRun(['b'], 'a', 'b'), { id: 'a', start: 1000, end: 2000 })
 
-  expect(viewOf(state, ['a']).header?.ms).toBe(1000)
-  expect(viewOf(state, ['a']).header?.failed).toBe(1)
+  expect(viewOf(state, 'a').header?.ms).toBe(1000)
+  expect(viewOf(state, 'a').header?.failed).toBe(1)
 })
 
 test('a succeeded call without a time still hides the header time next to a failed one', () => {
   const state = recordTime(failedRun(['c'], 'a', 'b', 'c'), { id: 'a', start: 1000, end: 2000 })
 
-  expect(viewOf(state, ['a']).header?.ms).toBeNull()
+  expect(viewOf(state, 'a').header?.ms).toBeNull()
 })
 
 test('the header has no time when no call has one, even if every call failed', () => {
-  expect(viewOf(failedRun(['a', 'b'], 'a', 'b'), ['a']).header?.ms).toBeNull()
-  expect(viewOf(failedRun(['a'], 'a'), ['a']).header?.ms).toBeNull()
+  expect(viewOf(failedRun(['a', 'b'], 'a', 'b'), 'a').header?.ms).toBeNull()
+  expect(viewOf(failedRun(['a'], 'a'), 'a').header?.ms).toBeNull()
 })
 
 const said = (value: string): ReplayMessage => ({ role: 'assistant', text: value, toolUses: [] })
@@ -694,13 +675,13 @@ test('a replay joins the calls of a resumed turn into one closed run, as the liv
     said('answer'),
   ])
 
-  expect(state.runs).toHaveLength(1)
-  expect(state.runs[0]?.calls.map(call => call.id)).toEqual(['a', 'b', 'c'])
-  expect(state.runs[0]?.isClosed).toBe(true)
-  expect(state.failed).toEqual(['b'])
+  expect(runsOf(state)).toHaveLength(1)
+  expect(runsOf(state)[0]?.calls.map(call => call.id)).toEqual(['a', 'b', 'c'])
+  expect(runsOf(state)[0]?.isClosed).toBe(true)
+  expect(flagged(state, 'isFailed')).toEqual(['b'])
   expect(hasPending(state)).toBe(false)
-  expect(viewOf(state, ['a']).header).toMatchObject({ count: 3, failed: 1, isPending: false, ms: null })
-  expect(viewOf(state, ['b'])).toEqual({ header: null, showRow: false })
+  expect(viewOf(state, 'a').header).toMatchObject({ count: 3, failed: 1, isPending: false, ms: null })
+  expect(viewOf(state, 'b')).toEqual({ header: null, showRow: false })
 })
 
 test('a replay starts a new run at each prompt and at each text the model wrote', () => {
@@ -716,14 +697,14 @@ test('a replay starts a new run at each prompt and at each text the model wrote'
     answered('c'),
   ])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b'], ['c']])
-  expect(state.runs.every(run => run.isClosed)).toBe(true)
+  expect(idsOf(state)).toEqual([['a'], ['b'], ['c']])
+  expect(runsOf(state).every(run => run.isClosed)).toBe(true)
 })
 
 test('a replay keeps a run open across rows that hold no text, such as thinking', () => {
   const state = replayRuns([asked(), called('a'), answered('a'), said(''), said('   '), called('b'), answered('b')])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a', 'b']])
+  expect(idsOf(state)).toEqual([['a', 'b']])
 })
 
 test('a replay leaves a tool in the unfolded list out of the runs and ends the run before it', () => {
@@ -732,16 +713,16 @@ test('a replay leaves a tool in the unfolded list out of the runs and ends the r
     ['Skill'],
   )
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a'], ['b']])
-  expect(viewOf(state, ['s'])).toEqual({ header: null, showRow: true })
+  expect(idsOf(state)).toEqual([['a'], ['b']])
+  expect(viewOf(state, 's')).toEqual({ header: null, showRow: true })
 })
 
 test('a replayed call with no result is not pending, so the header does not blink', () => {
   const state = replayRuns([asked(), called('a'), answered('a'), called('b')])
 
   expect(hasPending(state)).toBe(false)
-  expect(viewOf(state, ['a']).header?.isPending).toBe(false)
-  expect(viewOf(state, ['a']).header?.count).toBe(2)
+  expect(viewOf(state, 'a').header?.isPending).toBe(false)
+  expect(viewOf(state, 'a').header?.count).toBe(2)
 })
 
 test('a replay counts the lines of the Edit and Write calls that succeeded', () => {
@@ -757,7 +738,7 @@ test('a replay counts the lines of the Edit and Write calls that succeeded', () 
     answered('f', true),
   ])
 
-  expect(viewOf(state, ['w']).header).toMatchObject({ count: 3, failed: 1, added: 4, removed: 1 })
+  expect(viewOf(state, 'w').header).toMatchObject({ count: 3, failed: 1, added: 4, removed: 1 })
 })
 
 test('a replay counts a Serena replace_content call from its arguments', () => {
@@ -767,16 +748,42 @@ test('a replay counts a Serena replace_content call from its arguments', () => {
     answered('r'),
   ])
 
-  expect(viewOf(state, ['r']).header).toMatchObject({ added: 2, removed: 1 })
+  expect(viewOf(state, 'r').header).toMatchObject({ added: 2, removed: 1 })
+})
+
+test('a replay marks a call outside the runs as in no run, so an older record cannot fold it', () => {
+  const state = replayRuns([asked(), called('s', 'Skill'), answered('s')])
+
+  expect(state.calls.s).toMatchObject({ runId: null, isDone: true })
+})
+
+test('a row adds only its own fields to the call records', () => {
+  const open = openState({ runIds: ['a'], openId: 'a' }, { id: 'a', calls: [{ id: 'a', name: 'Read' }], isClosed: false })
+
+  expect(applyRow(open, resultFor('a')).calls).toEqual({ a: { isDone: true } })
+  expect(applyRow(open, response(use('b'))).calls).toEqual({ b: { runId: 'a' } })
+})
+
+test('an index that still names a closed run as open starts a new run', () => {
+  const closed = { id: 'a', calls: [{ id: 'a', name: 'Read' }], isClosed: true }
+  const state = applyRow(openState({ runIds: ['a'], openId: 'a' }, closed), response(use('b')))
+
+  expect(idsOf(state)).toEqual([['a'], ['b']])
+})
+
+test('an index that names a missing open run starts a new run', () => {
+  const state = applyRow(openState({ runIds: ['gone'], openId: 'gone' }, undefined), response(use('a')))
+
+  expect(state.index).toEqual({ runIds: ['gone', 'a'], openId: 'a' })
 })
 
 test('a replay of no messages gives the empty state', () => {
-  expect(replayRuns([])).toEqual(EMPTY_RUN_STATE)
+  expect(replayRuns([])).toEqual(EMPTY)
 })
 
 test('a user row that has both a result and text is a result, not a prompt', () => {
   const both: ReplayMessage = { ...answered('a'), text: 'note' }
   const state = replayRuns([asked(), called('a'), both, called('b'), answered('b')])
 
-  expect(state.runs.map(run => run.calls.map(call => call.id))).toEqual([['a', 'b']])
+  expect(idsOf(state)).toEqual([['a', 'b']])
 })
