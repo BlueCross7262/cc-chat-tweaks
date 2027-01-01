@@ -20,6 +20,7 @@ import {
 import {
   changeOf,
   failedSeparator,
+  foldNotice,
   hasChanges,
   headerText,
   isTrackedRow,
@@ -258,6 +259,16 @@ export const register: Register = on => {
     const { Box } = $.ui.resolve(e)
 
     return <Box />
+  })
+
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const isDone = e.props.origin.kind === 'task-notification' && e.props.task?.status === 'completed'
+
+    if (!isDone || e.props.isExpanded || !(await readFlags($))['use-tool-fold']) {
+      return next(e)
+    }
+
+    return next({ ...e, props: { ...e.props, text: foldNotice(e.props.text) } })
   })
 }
 

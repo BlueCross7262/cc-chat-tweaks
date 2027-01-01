@@ -1,11 +1,12 @@
 import type { Call, CallRecord, FoldIndex, Run } from '../types'
 import { countOutput, type EditOutput } from './edit-counts'
 import { DEFAULT_UNFOLDED_TOOLS } from './settings'
-import { formatMs } from './upgrade-logic'
+import { clip, formatMs } from './upgrade-logic'
 
 export const FOLD_MIN_CALLS = 1
 
 const TALLY_SHOWN = 4
+const NOTICE_NAME_MAX = 40
 
 export const EMPTY_INDEX: FoldIndex = { runIds: [], openId: null }
 
@@ -343,6 +344,9 @@ export const viewOf = (run: Run | undefined, records: CallRecords, id: string): 
     showRow: false,
   }
 }
+
+export const foldNotice = (text: string): string =>
+  text.replace(/"([\s\S]*)"/, (_whole, name: string) => `"${clip(name.replace(/\s+/g, ' ').trim(), NOTICE_NAME_MAX)}"`)
 
 export const labelOf = (name: string): string => {
   const last = name.replace(/^mcp__/, '').split('__').pop()
